@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { reais } from '@ialaura/shared'
-import { inicioDoPeriodo, PERIODOS_ADMIN, type Metricas } from '@/lib/metricas'
+import { inicioDoPeriodo, PERIODOS_ADMIN, type FaturamentoLaura, type Metricas } from '@/lib/metricas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { exigirAdmin } from '../acoes'
 import '../admin.css'
@@ -18,16 +18,19 @@ export default async function Card({ searchParams }: { searchParams: Promise<{ p
   const { periodo } = await searchParams
   const { inicio, dias, chave } = inicioDoPeriodo(periodo)
   const sb = supabaseAdmin()
-  const [{ data: m }, { data: rec }, { count: empresas }] = await Promise.all([
+  const [{ data: m }, { data: rec }, { count: empresas }, { data: fatD }] = await Promise.all([
     sb.rpc('metricas', { p_inicio: inicio }),
     sb.from('atendimentos').select('orcamento_centavos').eq('orcamento_status', 'recuperado').gte('recuperado_em', inicio),
     sb.from('whatsapp_contas').select('empresa_id', { count: 'exact', head: true }).eq('status', 'ativa'),
+    sb.rpc('faturamento_laura', { p_inicio: inicio }),
   ])
+  const garantido = Number((fatD as FaturamentoLaura | null)?.garantido_centavos ?? 0)
   const mt = m as Metricas | null
   const recuperado = (rec ?? []).reduce((t, r) => t + (r.orcamento_centavos ?? 0), 0)
   const quando = dias ? `nos últimos ${dias} dias` : 'desde o começo'
 
   const numeros = [
+    garantido > 0 && { valor: reais(garantido), texto: 'em serviços que as assistências teriam perdido sem a Laura' },
     mt && mt.visitas_laura > 0 && { valor: String(mt.visitas_laura), texto: 'visitas técnicas marcadas pela Laura, sem ninguém pegar no celular' },
     mt && mt.visitas_fora_horario > 0 && { valor: String(mt.visitas_fora_horario), texto: 'clientes atendidos à noite e no fim de semana' },
     recuperado > 0 && { valor: reais(recuperado), texto: 'em orçamentos que não tinham fechado e voltaram' },

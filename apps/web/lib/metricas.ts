@@ -91,3 +91,27 @@ export function frasesProvaSocial(m: Metricas, dias: number | null, sujeito = 'A
     f.push(`${m.avaliacoes_google_enviadas} clientes satisfeitos foram convidados a avaliar a empresa no Google.`)
   return f
 }
+
+export type MotivoCredito = 'recuperado' | 'retorno' | 'fora_horario' | 'sozinha'
+
+export type FaturamentoLaura = {
+  por_motivo: Partial<Record<MotivoCredito, { visitas: number; com_valor: number; real_centavos: number; estimado_centavos: number }>>
+  visitas: number
+  real_centavos: number
+  estimado_centavos: number
+  garantido_centavos: number
+  faturamento_registrado_centavos: number
+  faturamento_laura_registrado_centavos: number
+}
+
+/** Do mais certo ao menos certo: é a ordem em que aparecem nas telas. */
+export const MOTIVOS_CREDITO: Array<{ chave: MotivoCredito; rotulo: string; explica: string }> = [
+  { chave: 'recuperado', rotulo: 'Orçamentos recuperados', explica: 'não tinham fechado e voltaram depois que a Laura retomou' },
+  { chave: 'retorno', rotulo: 'Clientes chamados de volta', explica: 'a Laura lembrou da manutenção que venceu' },
+  { chave: 'fora_horario', rotulo: 'Fora do horário', explica: 'à noite ou no fim de semana, sem ninguém respondendo' },
+  { chave: 'sozinha', rotulo: 'Atendidos só pela Laura', explica: 'em horário comercial, do primeiro oi até a visita marcada' },
+]
+
+export function totalLaura(f: FaturamentoLaura | null): number {
+  return f ? Number(f.real_centavos) + Number(f.estimado_centavos) : 0
+}

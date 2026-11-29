@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { dataCurta, hojeEm, reais, ROTULO_PERIODO, ROTULO_STATUS, type Periodo, type StatusAtendimento } from '@ialaura/shared'
 import { proximosDias } from '@/lib/laura/agenda'
 import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
-import { pct, tempoResposta, type Metricas } from '@/lib/metricas'
+import { MOTIVOS_CREDITO, pct, tempoResposta, totalLaura, type FaturamentoLaura, type Metricas } from '@/lib/metricas'
 import { exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import './inicio-painel.css'
@@ -43,7 +43,7 @@ export default async function Inicio() {
   const em7 = new Date(Date.UTC(a!, m! - 1, d! + 7)).toISOString().slice(0, 10)
 
   const desde60 = new Date(Date.UTC(a!, m! - 1, d! - 60)).toISOString().slice(0, 10)
-  const [visitas, conversasHumano, atrasados, dados, conta, servicos, areas, equipe, assinatura, metricas, orcamentos, sempre, notas] = await Promise.all([
+  const [visitas, conversasHumano, atrasados, dados, conta, servicos, areas, equipe, assinatura, metricas, orcamentos, sempre, notas, fatLaura] = await Promise.all([
     sb
       .from('atendimentos')
       .select('id, data, periodo, status, descricao, tecnico_id, cliente:clientes(nome, bairro), tecnico:membros(nome)')
@@ -69,7 +69,11 @@ export default async function Inicio() {
       .in('orcamento_status', ['pensando', 'recusado', 'recuperado']),
     admin.rpc('metricas', { p_inicio: '2020-01-01T00:00:00Z', p_empresa: empresa.id }),
     admin.from('pesquisas').select('nota_nps').eq('empresa_id', empresa.id).gte('respondido_em', inicioMes).not('nota_nps', 'is', null),
+    admin.rpc('faturamento_laura', { p_inicio: inicioMes, p_empresa: empresa.id }),
   ])
+  const fat = fatLaura.data as FaturamentoLaura | null
+  const trouxe = totalLaura(fat)
+  const semLaura = fat ? Number(fat.faturamento_registrado_centavos) - Number(fat.faturamento_laura_registrado_centavos) : 0
   const total = sempre.data as Metricas | null
   const notasNps = (notas.data ?? []) as Array<{ nota_nps: number }>
   const recomendam = notasNps.length ? Math.round((10 * notasNps.filter((n) => n.nota_nps >= 9).length) / notasNps.length) : null
@@ -253,6 +257,53 @@ export default async function Inicio() {
           </ul>
         </section>
       </div>
+
+      {fat && Number(fat.visitas) > 0 && (
+        <section className="painel laura-trouxe">
+          <p className="laura-trouxe-rotulo">Este mês, a {nomeIA} trouxe para você</p>
+          {dono ? (
+            <>
+              <p className="laura-trouxe-valor numero">{reais(trouxe)}</p>
+              <p className="fraco">
+                {Number(fat.real_centavos) > 0 && `${reais(Number(fat.real_centavos))} já lançados pelos técnicos`}
+                {Number(fat.real_centavos) > 0 && Number(fat.estimado_centavos) > 0 && ' + '}
+                {Number(fat.estimado_centavos) > 0 &&
+                  `${reais(Number(fat.estimado_centavos))} estimados pelo seu ticket médio (visitas ainda sem valor lançado)`}
+              </p>
+              {Number(fat.faturamento_registrado_centavos) > 0 && Number(fat.faturamento_laura_registrado_centavos) > 0 && (
+                <p className="laura-trouxe-comparacao">
+                  Sem a {nomeIA}: <strong className="numero">{reais(semLaura)}</strong> · Com a {nomeIA}:{' '}
+                  <strong className="numero">{reais(Number(fat.faturamento_registrado_centavos))}</strong>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="laura-trouxe-valor numero">
+              {fat.visitas} {Number(fat.visitas) === 1 ? 'visita' : 'visitas'}
+            </p>
+          )}
+          <ul className="laura-trouxe-lista">
+            {MOTIVOS_CREDITO.filter((m) => fat.por_motivo[m.chave]?.visitas).map((m) => {
+              const x = fat.por_motivo[m.chave]!
+              return (
+                <li key={m.chave}>
+                  <span>
+                    <strong>{m.rotulo}</strong> <span className="fraco">· {m.explica}</span>
+                  </span>
+                  <span className="numero">
+                    {x.visitas} {x.visitas === 1 ? 'visita' : 'visitas'}
+                    {dono ? ` · ${reais(Number(x.real_centavos) + Number(x.estimado_centavos))}` : ''}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="fraco laura-trouxe-regra">
+            Só contam visitas que não teriam acontecido sem a {nomeIA}. Quando alguém da equipe participou da conversa, a visita não
+            entra aqui. Visitas canceladas ou em que o cliente não estava também não entram.
+          </p>
+        </section>
+      )}
 
       <section className="mes">
         <div className="bloco-titulo">

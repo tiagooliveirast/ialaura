@@ -383,7 +383,7 @@ export async function atender(
         return { resultado: 'Conversa passada para a equipe. Avise o cliente que alguém da empresa vai responder em breve.', humano: true }
       }
       if (nome === 'marcar_visita') {
-        const r = await marcarVisita(sb, empresa.id, conversa, args, vagas)
+        const r = await marcarVisita(sb, empresa.id, conversa, args, vagas, empresa.fuso)
         return r.ok ? { resultado: r.mensagem, atendimentoId: r.atendimentoId } : { resultado: r.mensagem }
       }
       return { resultado: 'Ferramenta desconhecida.' }
@@ -526,12 +526,58 @@ async function mexerNaVisita(
   return { resultado: `Visita remarcada para ${descreverVaga({ data, periodo })}. Confirme ao cliente.`, acao: 'remarcou' }
 }
 
+type Credito = 'recuperado' | 'retorno' | 'fora_horario' | 'sozinha' | null
+
+/**
+ * Por que esta visita é crédito da Laura (o "sem ela, não teria"). Do mais certo ao menos certo.
+ * Se alguém da equipe participou da conversa, não é crédito dela: fica null.
+ */
+async function creditoDaLaura(
+  sb: SupabaseClient,
+  empresaId: string,
+  clienteId: string,
+  conversaId: string,
+  fuso: string,
+): Promise<Credito> {
+  const [{ count: orcAberto }, { data: cli }, { data: ultimaAuto }, { count: humano }] = await Promise.all([
+    sb
+      .from('atendimentos')
+      .select('id', { count: 'exact', head: true })
+      .eq('empresa_id', empresaId)
+      .eq('cliente_id', clienteId)
+      .in('orcamento_status', ['pensando', 'recusado']),
+    sb.from('clientes').select('retorno_avisado_em').eq('id', clienteId).maybeSingle<{ retorno_avisado_em: string | null }>(),
+    sb
+      .from('mensagens')
+      .select('conteudo, criado_em')
+      .eq('conversa_id', conversaId)
+      .eq('tipo', 'modelo')
+      .order('criado_em', { ascending: false })
+      .limit(1)
+      .maybeSingle<{ conteudo: string | null; criado_em: string }>(),
+    sb.from('mensagens').select('id', { count: 'exact', head: true }).eq('conversa_id', conversaId).eq('autor', 'humano'),
+  ])
+  if ((orcAberto ?? 0) > 0) return 'recuperado'
+  const quinzeDias = Date.now() - 15 * 24 * 3600 * 1000
+  const chamouDeVolta =
+    (cli?.retorno_avisado_em && new Date(cli.retorno_avisado_em).getTime() > quinzeDias) ||
+    (ultimaAuto && new Date(ultimaAuto.criado_em).getTime() > quinzeDias && /desde o último serviço/i.test(ultimaAuto.conteudo ?? ''))
+  if (chamouDeVolta) return 'retorno'
+  if ((humano ?? 0) > 0) return null
+  const agora = new Date()
+  const hora = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: fuso }).format(agora))
+  const dia = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: fuso }).format(agora)
+  if (hora < 8 || hora >= 18 || dia === 'Sat' || dia === 'Sun') return 'fora_horario'
+  return 'sozinha'
+}
+
 async function marcarVisita(
   sb: SupabaseClient,
   empresaId: string,
   conversa: { id: string; wa_telefone: string },
   args: Record<string, unknown>,
   vagas: Vaga[],
+  fuso = 'America/Bahia',
 ): Promise<{ ok: true; atendimentoId: string; mensagem: string } | { ok: false; mensagem: string }> {
   const texto = (k: string) => (typeof args[k] === 'string' ? (args[k] as string).trim() : '')
   const nome = texto('nome')
@@ -560,9 +606,18 @@ async function marcarVisita(
   if (erroCliente || !cliente) return { ok: false, mensagem: 'Erro ao salvar o cliente. Passe para humano.' }
 
   const descricao = [texto('descricao'), referencia ? `Referência: ${referencia}` : ''].filter(Boolean).join('\n')
+  const laura_credito = await creditoDaLaura(sb, empresaId, cliente.id, conversa.id, fuso)
   const { data: atendimento, error } = await sb
     .from('atendimentos')
-    .insert({ empresa_id: empresaId, cliente_id: cliente.id, data, periodo, descricao: descricao || null, origem: 'whatsapp' })
+    .insert({
+      empresa_id: empresaId,
+      cliente_id: cliente.id,
+      data,
+      periodo,
+      descricao: descricao || null,
+      origem: 'whatsapp',
+      laura_credito,
+    })
     .select('id')
     .single<{ id: string }>()
   if (error || !atendimento) return { ok: false, mensagem: 'Erro ao marcar. Passe para humano.' }

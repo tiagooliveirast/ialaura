@@ -268,3 +268,54 @@
   background: #fdf1e7;
   border: 1px solid #f2cfae;
 }
+
+/* Dinheiro que a Laura trouxe */
+.laura-trouxe {
+  padding: 20px 22px;
+  margin-bottom: 20px;
+  border-left: 4px solid var(--certo);
+}
+
+.laura-trouxe-rotulo {
+  margin: 0;
+  font-weight: 600;
+  color: var(--texto-2);
+}
+
+.laura-trouxe-valor {
+  margin: 4px 0 2px;
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: var(--certo);
+  line-height: 1.1;
+}
+
+.laura-trouxe-comparacao {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--raio);
+  background: var(--papel);
+  display: inline-block;
+}
+
+.laura-trouxe-lista {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.laura-trouxe-lista li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--linha);
+}
+
+.laura-trouxe-regra {
+  margin: 12px 0 0;
+  font-size: 0.8125rem;
+}

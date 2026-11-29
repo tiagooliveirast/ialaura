@@ -5,7 +5,7 @@ import { hojeEm, PRECOS, reais, ROTULO_STATUS, type StatusAtendimento } from '@i
 import { empresaLiberada } from '@/lib/cobranca'
 import { dinheiroDoMes, resumoHelo, temHelo } from '@/lib/dono'
 import { inicioDoDia } from '@/lib/laura/resumo'
-import type { Metricas } from '@/lib/metricas'
+import { MOTIVOS_CREDITO, totalLaura, type FaturamentoLaura, type Metricas } from '@/lib/metricas'
 import { exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { PainelDono, type Bloco } from './PainelDono'
@@ -71,7 +71,7 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
   const inicioMesData = `${a}-${String(m).padStart(2, '0')}-01`
   const inicioMes = new Date(Date.UTC(a!, m! - 1, 1)).toISOString()
 
-  const [visitasHoje, equipe, metricas, doMes, dinheiro, notas, config, eventos, helo] = await Promise.all([
+  const [visitasHoje, equipe, metricas, doMes, dinheiro, notas, config, eventos, helo, fatLaura] = await Promise.all([
     admin
       .from('atendimentos')
       .select('id, periodo, status, tecnico_id, cliente:clientes(bairro)')
@@ -96,7 +96,9 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
       .gte('criado_em', inicioDoDia(empresa.fuso))
       .order('criado_em', { ascending: false }),
     resumoHelo(user.id, inicioMesData, hoje),
+    admin.rpc('faturamento_laura', { p_inicio: inicioMes, p_empresa: empresa.id }),
   ])
+  const fat = fatLaura.data as FaturamentoLaura | null
 
   const modoTv = tv === '1'
   const mostrarValores = !modoTv || config.data?.mostrar_valores_tv === true
@@ -169,6 +171,28 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
         mostrarValores && helo.metaLucro
           ? { rotulo: 'Meta de lucro do mês', atual: Math.max(0, dinheiro.lucro), alvo: helo.metaLucro, texto: `${reais(Math.max(0, dinheiro.lucro))} de ${reais(helo.metaLucro)}` }
           : undefined,
+    },
+    {
+      id: 'laura-trouxe',
+      titulo: 'O que a Laura trouxe no mês',
+      origem: 'Laura',
+      tipo: 'numeros',
+      numeros: [
+        {
+          rotulo: 'Faturamento que veio pela Laura',
+          valor: mostrarValores ? reais(totalLaura(fat)) : String(fat?.visitas ?? 0),
+          nota: mostrarValores && fat && Number(fat.estimado_centavos) > 0 ? `inclui ${reais(Number(fat.estimado_centavos))} estimados` : undefined,
+          destaque: true,
+        },
+        ...MOTIVOS_CREDITO.filter((m) => fat?.por_motivo[m.chave]?.visitas).map((m) => {
+          const x = fat!.por_motivo[m.chave]!
+          return {
+            rotulo: m.rotulo,
+            valor: String(x.visitas),
+            nota: mostrarValores ? reais(Number(x.real_centavos) + Number(x.estimado_centavos)) : undefined,
+          }
+        }),
+      ],
     },
     {
       id: 'orcamentos',

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { mensalidade, reais } from '@ialaura/shared'
-import { inicioDoPeriodo, PERIODOS_ADMIN, type Metricas } from '@/lib/metricas'
+import { inicioDoPeriodo, MOTIVOS_CREDITO, PERIODOS_ADMIN, totalLaura, type FaturamentoLaura, type Metricas } from '@/lib/metricas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
 import { avaliarSaude } from '@/lib/saude'
@@ -61,6 +61,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     { data: esperando },
     { data: recuperadosT },
     { data: donos },
+    { data: fatPlataforma },
   ] = await Promise.all([
     sb
       .from('empresas')
@@ -76,7 +77,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb.from('conversas').select('empresa_id').eq('estado', 'humano'),
     sb.from('atendimentos').select('empresa_id, orcamento_centavos').eq('orcamento_status', 'recuperado').gte('recuperado_em', inicio),
     sb.from('membros').select('empresa_id, nome, telefone').eq('papel', 'dono').eq('ativo', true),
+    sb.rpc('faturamento_laura', { p_inicio: inicio }),
   ])
+  const fatP = fatPlataforma as FaturamentoLaura | null
   const contar = (l: Array<{ empresa_id: string }> | null) => {
     const mapa = new Map<string, number>()
     for (const x of l ?? []) mapa.set(x.empresa_id, (mapa.get(x.empresa_id) ?? 0) + 1)
@@ -191,6 +194,37 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       ) : (
         <p className="aviso aviso-erro">Não foi possível calcular os números. Confira se a migração 0006 foi aplicada.</p>
       )}
+
+      <section className="secao-admin">
+        <h2>Faturamento que a Laura trouxe para os clientes</h2>
+        <dl className="indicadores">
+          <div className="indicador destaque">
+            <dt>Total (todas as empresas)</dt>
+            <dd className="numero">{reais(totalLaura(fatP))}</dd>
+            <p className="fraco">
+              {reais(Number(fatP?.real_centavos ?? 0))} lançados pelos técnicos + {reais(Number(fatP?.estimado_centavos ?? 0))} estimados
+            </p>
+          </div>
+          <div className="indicador">
+            <dt>Só o que não aconteceria sem ela</dt>
+            <dd className="numero">{reais(Number(fatP?.garantido_centavos ?? 0))}</dd>
+            <p className="fraco">Recuperados, chamados de volta e fora do horário</p>
+          </div>
+          {MOTIVOS_CREDITO.filter((m) => fatP?.por_motivo[m.chave]?.visitas).map((m) => {
+            const x = fatP!.por_motivo[m.chave]!
+            return (
+              <div className="indicador" key={m.chave}>
+                <dt>{m.rotulo}</dt>
+                <dd className="numero">{x.visitas}</dd>
+                <p className="fraco">{reais(Number(x.real_centavos) + Number(x.estimado_centavos))}</p>
+              </div>
+            )
+          })}
+        </dl>
+        <p className="fraco">
+          Use o número &quot;só o que não aconteceria sem ela&quot; na venda: é o mais conservador e o mais fácil de defender.
+        </p>
+      </section>
 
       <section className="secao-admin">
         <h2>Orçamentos recuperados pela Laura</h2>
