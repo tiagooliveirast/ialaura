@@ -50,7 +50,8 @@ export async function processarPendentes(limite = 10): Promise<{ processados: nu
   for (const ev of (eventos ?? []) as Evento[]) {
     try {
       await processarEvento(ev)
-      await sb.from('webhook_eventos').update({ processado_em: new Date().toISOString(), erro: null }).eq('id', ev.id)
+      // O erro de uma tentativa anterior fica registrado, para dar para investigar depois.
+      await sb.from('webhook_eventos').update({ processado_em: new Date().toISOString() }).eq('id', ev.id)
       processados++
     } catch (e) {
       erros++
@@ -160,8 +161,22 @@ async function processarEvento(ev: Evento) {
       { onConflict: 'wa_message_id', ignoreDuplicates: true },
     )
     .select('id')
-  // Já existia: é reentrega da Meta. Não responde duas vezes.
-  if (!gravada || gravada.length === 0) return
+  // Já existia: é reentrega da Meta ou uma nova tentativa depois de erro. Só responde se ninguém
+  // respondeu depois desta mensagem (senão o cliente ficaria sem resposta quando a 1ª tentativa falha).
+  if (!gravada || gravada.length === 0) {
+    const { data: original } = await sb
+      .from('mensagens')
+      .select('criado_em')
+      .eq('wa_message_id', mensagem.id)
+      .maybeSingle<{ criado_em: string }>()
+    if (!original) return
+    const { count } = await sb
+      .from('mensagens')
+      .select('id', { count: 'exact', head: true })
+      .eq('conversa_id', conversa.id)
+      .gt('criado_em', original.criado_em)
+    if ((count ?? 0) > 0) return
+  }
 
   if (conversa.estado !== 'ia') return
 
