@@ -64,7 +64,7 @@ export default function Privacidade() {
         volta e então são apagados, exceto o que a lei obriga a manter (por exemplo, registros de cobrança).
       </p>
 
-      <h2>Seus direitos e exclusão de dados</h2>
+      <h2 id="exclusao">Seus direitos e exclusão de dados</h2>
       <p>
         Você pode pedir acesso, correção, portabilidade ou exclusão dos seus dados {contato()}. Se você é cliente de uma assistência
         técnica que usa a IA Laura, pode pedir diretamente à empresa ou a nós, e encaminhamos o pedido a ela. Para apagar os dados
