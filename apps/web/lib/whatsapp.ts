@@ -127,7 +127,14 @@ async function graph(caminho: string, metodo: 'GET' | 'POST', corpo?: unknown) {
  * e registra o número na API de nuvem, se ainda não estiver. Rodar duas vezes não estraga nada.
  */
 export async function prepararNumero(phoneNumberId: string, wabaId: string): Promise<{ registrado: boolean }> {
-  await graph(`${wabaId}/subscribed_apps`, 'POST')
+  try {
+    await graph(`${wabaId}/subscribed_apps`, 'POST')
+  } catch (e) {
+    // Diz de quem é o token em uso, para saber se é o usuário do sistema certo.
+    const quem = (await graph('me?fields=id,name', 'GET').catch(() => null)) as { id?: string; name?: string } | null
+    const sufixo = quem ? ` (token em uso: ${quem.name ?? '?'} ${quem.id ?? ''})` : ''
+    throw new ErroWhatsapp(`${e instanceof Error ? e.message : String(e)}${sufixo}`)
+  }
   const info = (await graph(`${phoneNumberId}?fields=status,platform_type,code_verification_status`, 'GET')) as {
     status?: string
     platform_type?: string
