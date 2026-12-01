@@ -1,10 +1,10 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { lerConhecimento } from '@/lib/laura/conhecimento'
-import { situacaoModelos, type SituacaoModelo } from '@/lib/laura/modelos'
 import { exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { ligarWhatsapp, pausarWhatsapp, recadastrarModelos, salvarConfiguracoes } from './acoes'
+import { numeroDoWhatsapp } from '@/lib/whatsapp'
+import { desconectarWhatsapp, pausarWhatsapp, pedirConexaoWhatsapp, salvarConfiguracoes } from './acoes'
 
 export const metadata: Metadata = { title: 'Configurações' }
 
@@ -41,22 +41,17 @@ export default async function Configuracoes({
   ])
 
   const c = lerConhecimento(empresa?.conhecimento)
-  let modelos: SituacaoModelo[] | null = null
-  let erroModelos: string | null = null
-  if (conta) {
-    try {
-      modelos = await situacaoModelos(conta.waba_id)
-    } catch (e) {
-      erroModelos = e instanceof Error ? e.message : 'Não foi possível consultar a Meta.'
-    }
-  }
-  const STATUS_MODELO: Record<string, string> = {
-    APPROVED: 'Aprovado',
-    PENDING: 'Em análise',
-    REJECTED: 'Recusado',
-    PAUSED: 'Pausado',
-    DISABLED: 'Desativado',
-  }
+  const numero = conta ? await numeroDoWhatsapp(conta.phone_number_id) : null
+  const { data: pedido } = conta
+    ? { data: null }
+    : await supabaseAdmin()
+        .from('auditoria')
+        .select('criado_em')
+        .eq('empresa_id', membro.empresa_id)
+        .eq('acao', 'whatsapp_pedido')
+        .order('criado_em', { ascending: false })
+        .limit(1)
+        .maybeSingle<{ criado_em: string }>()
 
   return (
     <div className="estreito sem-topo largura-media">
@@ -69,8 +64,12 @@ export default async function Configuracoes({
         </p>
       )}
       {salvo === '1' && <p className="aviso aviso-certo" role="status">Configurações salvas.</p>}
-      {salvo === 'whatsapp' && <p className="aviso aviso-certo" role="status">WhatsApp ligado. A Laura já responde nesse número.</p>}
-      {salvo === 'modelos' && <p className="aviso aviso-certo" role="status">Modelos enviados para a Meta. A aprovação leva de minutos a algumas horas.</p>}
+      {salvo === 'pedido' && (
+        <p className="aviso aviso-certo" role="status">Pedido recebido. Nossa equipe conecta o seu WhatsApp e avisa você.</p>
+      )}
+      {salvo === 'desconectado' && (
+        <p className="aviso aviso-certo" role="status">WhatsApp desconectado. A Laura parou de responder; o WhatsApp do seu celular segue normal.</p>
+      )}
 
       <p className="aviso">
         O que a Laura responde (valor da visita, serviços, preços, bairros, perguntas frequentes) fica em{' '}
@@ -149,7 +148,7 @@ export default async function Configuracoes({
         {conta ? (
           <>
             <p>
-              Número ligado (ID <span className="numero">{conta.phone_number_id}</span>).{' '}
+              <span className="etiqueta">Conectado</span> {numero ?? 'Número da empresa'}.{' '}
               {conta.status === 'ativa' ? 'A Laura está respondendo.' : 'A Laura está pausada e não responde ninguém.'}
             </p>
             <form action={pausarWhatsapp}>
@@ -158,50 +157,31 @@ export default async function Configuracoes({
                 {conta.status === 'ativa' ? 'Pausar a Laura' : 'Voltar a responder'}
               </button>
             </form>
-          </>
-        ) : (
-          <p className="apoio">Nenhum número ligado. A Laura ainda não responde no WhatsApp.</p>
-        )}
-        {conta && (
-          <div className="modelos">
-            <h3>Mensagens automáticas na Meta</h3>
-            <p className="fraco">Lembretes, pesquisa e aviso de técnico a caminho só saem depois que a Meta aprova estes modelos.</p>
-            {erroModelos ? (
-              <p className="aviso aviso-erro">{erroModelos}</p>
-            ) : (
-              <ul>
-                {(modelos ?? []).map((m) => (
-                  <li key={m.nome}>
-                    <span className="numero">{m.nome}</span>
-                    <span className={`etiqueta ${m.status === 'APPROVED' ? '' : 'etiqueta-atencao'}`}>
-                      {STATUS_MODELO[m.status] ?? m.status}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {(erroModelos || modelos?.some((m) => m.status === 'não cadastrado')) && (
-              <form action={recadastrarModelos}>
-                <button className="botao botao-claro">Cadastrar modelos na Meta</button>
+            <details className="detalhe">
+              <summary>Desconectar o WhatsApp</summary>
+              <p className="fraco">
+                A Laura para de responder nesse número. O WhatsApp do seu celular continua funcionando normalmente.
+              </p>
+              <form action={desconectarWhatsapp}>
+                <button className="botao botao-claro">Sim, desconectar</button>
               </form>
-            )}
-          </div>
+            </details>
+          </>
+        ) : pedido ? (
+          <p className="apoio">
+            Pedido recebido em {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}. Nossa equipe está conectando o seu
+            WhatsApp e avisa você quando a Laura começar a responder.
+          </p>
+        ) : (
+          <>
+            <p className="apoio">
+              Conecte o WhatsApp da empresa para a Laura atender seus clientes. Você continua usando o WhatsApp no celular.
+            </p>
+            <form action={pedirConexaoWhatsapp}>
+              <button className="botao">Conectar WhatsApp</button>
+            </form>
+          </>
         )}
-        <details className="detalhe">
-          <summary>{conta ? 'Trocar o número' : 'Ligar um número'}</summary>
-          <form className="formulario" action={ligarWhatsapp}>
-            <label className="campo">
-              <span>ID do número de telefone</span>
-              <input name="phone_number_id" inputMode="numeric" required defaultValue={conta?.phone_number_id ?? ''} />
-            </label>
-            <label className="campo">
-              <span>ID da conta do WhatsApp Business</span>
-              <input name="waba_id" inputMode="numeric" required defaultValue={conta?.waba_id ?? ''} />
-            </label>
-            <small className="fraco">Os dois aparecem no Meta for Developers, em WhatsApp → Configuração da API.</small>
-            <button className="botao">Ligar este número</button>
-          </form>
-        </details>
       </section>
     </div>
   )

@@ -4,9 +4,6 @@ import { normalizarTelefone } from '@ialaura/shared'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { comErro, exigirMembro } from '@/lib/sessao'
-import { after } from 'next/server'
-import { cadastrarModelos } from '@/lib/laura/modelos'
-import { prepararNumero } from '@/lib/whatsapp'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const VOLTA = '/painel/configuracoes'
@@ -61,45 +58,38 @@ export async function salvarConfiguracoes(form: FormData) {
   redirect(`${VOLTA}?salvo=1`)
 }
 
-/** Liga um número de WhatsApp (Cloud API) à empresa. Os IDs não são segredo; o token fica no ambiente. */
-export async function ligarWhatsapp(form: FormData) {
-  const { membro } = await exigirMembro()
-  if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono da empresa pode ligar o WhatsApp.'))
-
-  const phoneNumberId = texto(form, 'phone_number_id', 40).replace(/\D/g, '')
-  const wabaId = texto(form, 'waba_id', 40).replace(/\D/g, '')
-  if (!phoneNumberId || !wabaId) {
-    redirect(comErro(VOLTA, 'Preencha o ID do número e o ID da conta do WhatsApp Business (só números).'))
-  }
-
+/**
+ * O dono pede para conectar o WhatsApp. A conexão técnica com a Meta é feita pela equipe da plataforma
+ * (painel /admin); aqui só registramos o pedido para aparecer lá.
+ */
+export async function pedirConexaoWhatsapp() {
+  const { membro, user } = await exigirMembro()
+  if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono da empresa pode conectar o WhatsApp.'))
   const sb = supabaseAdmin()
-  const { data: outra } = await sb
-    .from('whatsapp_contas')
-    .select('empresa_id')
-    .eq('phone_number_id', phoneNumberId)
-    .maybeSingle<{ empresa_id: string }>()
-  if (outra && outra.empresa_id !== membro.empresa_id) {
-    redirect(comErro(VOLTA, 'Esse número já está ligado a outra empresa.'))
+  const { data: ja } = await sb
+    .from('auditoria')
+    .select('id')
+    .eq('empresa_id', membro.empresa_id)
+    .eq('acao', 'whatsapp_pedido')
+    .gte('criado_em', new Date(Date.now() - 86_400_000).toISOString())
+    .limit(1)
+  if (!ja?.length) {
+    await sb.from('auditoria').insert({ empresa_id: membro.empresa_id, autor_id: user.id, acao: 'whatsapp_pedido' })
   }
-
-  // Liga a conta ao app e registra o número na Meta antes de salvar: se falhar, o dono vê o motivo.
-  try {
-    await prepararNumero(phoneNumberId, wabaId)
-  } catch (e) {
-    redirect(comErro(VOLTA, `A Meta não aceitou ligar este número: ${e instanceof Error ? e.message : String(e)}`))
-  }
-
-  const { error } = await sb.from('whatsapp_contas').upsert(
-    { empresa_id: membro.empresa_id, phone_number_id: phoneNumberId, waba_id: wabaId, status: 'ativa' },
-    { onConflict: 'empresa_id' },
-  )
-  if (error) redirect(comErro(VOLTA, `Não foi possível ligar o WhatsApp: ${error.message}`))
-
-  // Cadastra na Meta os modelos de lembrete, pesquisa e aviso, logo depois de responder.
-  after(() => cadastrarModelos(wabaId).catch((e) => console.error('modelos:', e instanceof Error ? e.message : e)))
-
   revalidatePath(VOLTA)
-  redirect(`${VOLTA}?salvo=whatsapp`)
+  redirect(`${VOLTA}?salvo=pedido`)
+}
+
+/** Desliga a Laura do número da empresa. O WhatsApp do celular continua funcionando normalmente. */
+export async function desconectarWhatsapp() {
+  const { membro, user } = await exigirMembro()
+  if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono da empresa pode desconectar o WhatsApp.'))
+  const sb = supabaseAdmin()
+  const { error } = await sb.from('whatsapp_contas').delete().eq('empresa_id', membro.empresa_id)
+  if (error) redirect(comErro(VOLTA, `Não foi possível desconectar: ${error.message}`))
+  await sb.from('auditoria').insert({ empresa_id: membro.empresa_id, autor_id: user.id, acao: 'whatsapp_desconectado' })
+  revalidatePath(VOLTA)
+  redirect(`${VOLTA}?salvo=desconectado`)
 }
 
 export async function pausarWhatsapp(form: FormData) {
@@ -109,23 +99,4 @@ export async function pausarWhatsapp(form: FormData) {
   await supabaseAdmin().from('whatsapp_contas').update({ status }).eq('empresa_id', membro.empresa_id)
   revalidatePath(VOLTA)
   redirect(VOLTA)
-}
-
-/** Tenta de novo cadastrar os modelos na Meta (por exemplo, depois de colar o token). */
-export async function recadastrarModelos() {
-  const { membro } = await exigirMembro()
-  if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono pode fazer isso.'))
-  const { data: conta } = await supabaseAdmin()
-    .from('whatsapp_contas')
-    .select('waba_id')
-    .eq('empresa_id', membro.empresa_id)
-    .maybeSingle<{ waba_id: string }>()
-  if (!conta) redirect(comErro(VOLTA, 'Ligue um número de WhatsApp primeiro.'))
-  try {
-    await cadastrarModelos(conta.waba_id)
-  } catch (e) {
-    redirect(comErro(VOLTA, e instanceof Error ? e.message : 'Não foi possível cadastrar os modelos.'))
-  }
-  revalidatePath(VOLTA)
-  redirect(`${VOLTA}?salvo=modelos`)
 }

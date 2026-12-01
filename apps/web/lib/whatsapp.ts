@@ -147,3 +147,13 @@ export async function prepararNumero(phoneNumberId: string, wabaId: string): Pro
   await graph(`${phoneNumberId}/register`, 'POST', { messaging_product: 'whatsapp', pin: pinDoNumero(phoneNumberId) })
   return { registrado: true }
 }
+
+/** Número no formato que a Meta mostra (ex.: +55 71 9944-8569). Nulo se a Meta não responder. */
+export async function numeroDoWhatsapp(phoneNumberId: string): Promise<string | null> {
+  try {
+    const d = (await graph(`${phoneNumberId}?fields=display_phone_number`, 'GET')) as { display_phone_number?: string }
+    return d.display_phone_number ?? null
+  } catch {
+    return null
+  }
+}

@@ -3,7 +3,10 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { inicioDoPeriodo, PERIODOS_ADMIN, type Metricas } from '@/lib/metricas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { situacaoModelos, type SituacaoModelo } from '@/lib/laura/modelos'
+import { numeroDoWhatsapp } from '@/lib/whatsapp'
 import { exigirAdmin } from '../../acoes'
+import { ligarWhatsappAdmin, recadastrarModelosAdmin } from '../../whatsapp'
 import { BlocosMetricas } from '../../Metricas'
 import '../../admin.css'
 
@@ -16,17 +19,43 @@ export default async function EmpresaAdmin({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ periodo?: string }>
+  searchParams: Promise<{ periodo?: string; erro?: string; salvo?: string }>
 }) {
   await exigirAdmin()
   const { id } = await params
-  const { periodo } = await searchParams
+  const { periodo, erro, salvo } = await searchParams
   const { inicio, dias, chave } = inicioDoPeriodo(periodo)
   const sb = supabaseAdmin()
 
   const { data: empresa } = await sb.from('empresas').select('id, nome, cidade, uf, slug, criado_em').eq('id', id).maybeSingle()
   if (!empresa) notFound()
-  const { data: m } = await sb.rpc('metricas', { p_inicio: inicio, p_empresa: id })
+  const [{ data: m }, { data: conta }, { data: pedido }] = await Promise.all([
+    sb.rpc('metricas', { p_inicio: inicio, p_empresa: id }),
+    sb
+      .from('whatsapp_contas')
+      .select('phone_number_id, waba_id, status')
+      .eq('empresa_id', id)
+      .maybeSingle<{ phone_number_id: string; waba_id: string; status: string }>(),
+    sb
+      .from('auditoria')
+      .select('criado_em')
+      .eq('empresa_id', id)
+      .eq('acao', 'whatsapp_pedido')
+      .order('criado_em', { ascending: false })
+      .limit(1)
+      .maybeSingle<{ criado_em: string }>(),
+  ])
+  let numero: string | null = null
+  let modelos: SituacaoModelo[] | null = null
+  let erroModelos: string | null = null
+  if (conta) {
+    numero = await numeroDoWhatsapp(conta.phone_number_id)
+    try {
+      modelos = await situacaoModelos(conta.waba_id)
+    } catch (e) {
+      erroModelos = e instanceof Error ? e.message : 'Não foi possível consultar a Meta.'
+    }
+  }
 
   return (
     <main className="largo admin">
@@ -51,6 +80,59 @@ export default async function EmpresaAdmin({
           ))}
         </nav>
       </div>
+      {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
+      {salvo === 'whatsapp' && <p className="aviso aviso-certo" role="status">Número ligado. Os modelos de mensagem estão sendo enviados para a Meta.</p>}
+      {salvo === 'modelos' && <p className="aviso aviso-certo" role="status">Modelos enviados para a Meta.</p>}
+
+      <section className="secao-admin">
+        <h2>WhatsApp</h2>
+        {conta ? (
+          <p>
+            Ligado: {numero ?? 'número sem resposta da Meta'} · número <span className="numero">{conta.phone_number_id}</span> · conta{' '}
+            <span className="numero">{conta.waba_id}</span> · {conta.status === 'ativa' ? 'respondendo' : 'pausada pelo dono'}
+          </p>
+        ) : pedido ? (
+          <p className="aviso">O dono pediu para conectar em {new Date(pedido.criado_em).toLocaleString('pt-BR')}.</p>
+        ) : (
+          <p className="fraco">Sem número ligado e sem pedido.</p>
+        )}
+        {conta && (
+          <>
+            <h3>Modelos na Meta</h3>
+            {erroModelos ? (
+              <p className="aviso aviso-erro">{erroModelos}</p>
+            ) : (
+              <ul>
+                {(modelos ?? []).map((x) => (
+                  <li key={x.nome}>
+                    <span className="numero">{x.nome}</span> · {x.status}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form action={recadastrarModelosAdmin}>
+              <input type="hidden" name="empresa" value={id} />
+              <button className="botao botao-claro">Cadastrar modelos que faltam</button>
+            </form>
+          </>
+        )}
+        <details className="detalhe">
+          <summary>{conta ? 'Trocar o número' : 'Ligar um número'}</summary>
+          <form className="formulario" action={ligarWhatsappAdmin}>
+            <input type="hidden" name="empresa" value={id} />
+            <label className="campo">
+              <span>ID do número de telefone</span>
+              <input name="phone_number_id" inputMode="numeric" required defaultValue={conta?.phone_number_id ?? ''} />
+            </label>
+            <label className="campo">
+              <span>ID da conta do WhatsApp Business</span>
+              <input name="waba_id" inputMode="numeric" required defaultValue={conta?.waba_id ?? ''} />
+            </label>
+            <button className="botao">Ligar este número</button>
+          </form>
+        </details>
+      </section>
+
       {m ? (
         <BlocosMetricas m={m as Metricas} dias={dias} sujeito={`Na ${empresa.nome}, a Laura`} />
       ) : (

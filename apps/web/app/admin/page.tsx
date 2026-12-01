@@ -62,6 +62,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     { data: recuperadosT },
     { data: donos },
     { data: fatPlataforma },
+    { data: pedidosWhats },
   ] = await Promise.all([
     sb
       .from('empresas')
@@ -78,6 +79,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb.from('atendimentos').select('empresa_id, orcamento_centavos').eq('orcamento_status', 'recuperado').gte('recuperado_em', inicio),
     sb.from('membros').select('empresa_id, nome, telefone').eq('papel', 'dono').eq('ativo', true),
     sb.rpc('faturamento_laura', { p_inicio: inicio }),
+    sb.from('auditoria').select('empresa_id, criado_em').eq('acao', 'whatsapp_pedido').order('criado_em', { ascending: false }),
   ])
   const fatP = fatPlataforma as FaturamentoLaura | null
   const contar = (l: Array<{ empresa_id: string }> | null) => {
@@ -96,6 +98,15 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const metricas = m as Metricas | null
   const linhas = new Map(((porEmpresa ?? []) as PorEmpresa[]).map((p) => [p.empresa_id, p]))
   const whatsDe = new Map((whats ?? []).map((w) => [w.empresa_id, w.status]))
+
+  const nomeDe = new Map(lista.map((e) => [e.id, e.nome]))
+  const pedidosPendentes = [
+    ...new Map(
+      ((pedidosWhats ?? []) as Array<{ empresa_id: string; criado_em: string }>)
+        .filter((p) => !whatsDe.has(p.empresa_id))
+        .map((p) => [p.empresa_id, p]),
+    ).values(),
+  ]
 
   const pagantes = lista.filter((e) => e.assinaturas?.status === 'ativa' && !e.assinaturas.isenta)
   const mrr = pagantes.reduce((s, e) => s + mensalidade(e.assinaturas!.tecnicos_cobrados), 0)
@@ -126,7 +137,6 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     .filter((x) => x.s.nivel !== 'bem')
     .sort((a, b) => a.s.nota - b.s.nota)
 
-  const nomeDe = new Map(lista.map((e) => [e.id, e.nome]))
   const aRecompensar = lista.filter(
     (e) => e.indicado_por && !e.indicacao_recompensada_em && e.assinaturas?.status === 'ativa' && !e.assinaturas.isenta,
   )
@@ -304,6 +314,20 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <p className="fraco">Nenhum mês grátis pendente.</p>
         )}
       </section>
+
+      {pedidosPendentes.length > 0 && (
+        <section className="secao-admin">
+          <h2>Pedidos para conectar o WhatsApp</h2>
+          <ul>
+            {pedidosPendentes.map((p) => (
+              <li key={p.empresa_id}>
+                <Link href={`/admin/empresa/${p.empresa_id}`}>{nomeDe.get(p.empresa_id) ?? p.empresa_id}</Link>{' '}
+                <span className="fraco">pediu em {new Date(p.criado_em).toLocaleString('pt-BR')}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="secao-admin">
         <h2>Atenção</h2>
