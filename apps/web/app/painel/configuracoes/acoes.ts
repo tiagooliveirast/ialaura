@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { comErro, exigirMembro } from '@/lib/sessao'
 import { after } from 'next/server'
 import { cadastrarModelos } from '@/lib/laura/modelos'
+import { prepararNumero } from '@/lib/whatsapp'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const VOLTA = '/painel/configuracoes'
@@ -79,6 +80,13 @@ export async function ligarWhatsapp(form: FormData) {
     .maybeSingle<{ empresa_id: string }>()
   if (outra && outra.empresa_id !== membro.empresa_id) {
     redirect(comErro(VOLTA, 'Esse número já está ligado a outra empresa.'))
+  }
+
+  // Liga a conta ao app e registra o número na Meta antes de salvar: se falhar, o dono vê o motivo.
+  try {
+    await prepararNumero(phoneNumberId, wabaId)
+  } catch (e) {
+    redirect(comErro(VOLTA, `A Meta não aceitou ligar este número: ${e instanceof Error ? e.message : String(e)}`))
   }
 
   const { error } = await sb.from('whatsapp_contas').upsert(
