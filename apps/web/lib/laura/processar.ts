@@ -63,6 +63,22 @@ export async function processarPendentes(limite = 10): Promise<{ processados: nu
   return { processados, erros }
 }
 
+const ESPERA_MS = Number(process.env.LAURA_ESPERA_MS ?? '6000')
+
+async function chegouOutraDepois(ev: Evento, phoneNumberId: string, de: string): Promise<boolean> {
+  const sb = supabaseAdmin()
+  const recebidaHa = Date.now() - Number(ev.payload.mensagem.timestamp ?? 0) * 1000
+  if (recebidaHa < ESPERA_MS) await new Promise((r) => setTimeout(r, ESPERA_MS - Math.max(0, recebidaHa)))
+  const { count } = await sb
+    .from('webhook_eventos')
+    .select('id', { count: 'exact', head: true })
+    .eq('provedor', 'whatsapp')
+    .gt('id', ev.id)
+    .eq('payload->>phone_number_id', phoneNumberId)
+    .eq('payload->mensagem->>from', de)
+  return (count ?? 0) > 0
+}
+
 async function processarEvento(ev: Evento) {
   const sb = supabaseAdmin()
   const { phone_number_id, mensagem, contatos } = ev.payload
@@ -179,6 +195,10 @@ async function processarEvento(ev: Evento) {
   }
 
   if (conversa.estado !== 'ia') return
+
+  // Cliente costuma mandar várias mensagens curtas seguidas ("Oi", "Bom dia", e depois o problema).
+  // Espera um pouco; se chegou outra mensagem dele depois desta, quem responde é a última, com tudo junto.
+  if (await chegouOutraDepois(ev, phone_number_id, mensagem.from)) return
 
   let resposta: string | null
   let imagens: Array<{ link: string; legenda: string }> = []

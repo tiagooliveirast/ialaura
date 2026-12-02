@@ -3,7 +3,7 @@ import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
 import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA } from './ia'
-import { licoesAtivas, SITUACOES_HUMANAS, type Licao } from './licoes'
+import { licoesAtivas, COMO_CLIENTES_ESCREVEM, SITUACOES_HUMANAS, type Licao } from './licoes'
 
 type SupabaseClient = ReturnType<typeof supabaseAdmin>
 
@@ -161,6 +161,8 @@ export function montarInstrucoes(
     '- Depois de marcar, confirme o dia e o período em uma frase.',
     '',
     SITUACOES_HUMANAS,
+    '',
+    COMO_CLIENTES_ESCREVEM,
     '',
     'VISITA JÁ MARCADA',
     '- Na véspera a empresa pede confirmação ao cliente. Se ele confirmar ("Confirmo", "Pode vir", "ok"), chame confirmar_visita e agradeça em uma frase curta.',
