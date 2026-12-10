@@ -75,7 +75,14 @@ export default async function PaginaAssinatura({
   const valor = mensalidade(Math.max(adicionais, a?.tecnicos_cobrados ?? 0))
   // Mesmo critério de lib/cobranca (temDireitoAoTeste).
   const comTeste = temDireitoAoTeste(a?.teste_usado_em ?? null)
-  const emTeste = a?.status === 'ativa' && !a.isenta && a.cobrancas_pagas === 0 && !!a.proxima_cobranca
+  // Em teste: ativa, nada pago ainda e a primeira cobrança bem depois de o cartão ser aceito.
+  const emTeste =
+    a?.status === 'ativa' &&
+    !a.isenta &&
+    a.cobrancas_pagas === 0 &&
+    !!a.proxima_cobranca &&
+    !!a.teste_usado_em &&
+    new Date(`${a.proxima_cobranca}T12:00:00Z`).getTime() - new Date(a.teste_usado_em).getTime() >= (DIAS_DE_TESTE - 2) * 86_400_000
   const dataBr = (iso: string) => iso.split('-').reverse().join('/')
   const situacao = a?.isenta
     ? 'Liberada sem cobrança'

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/supabase/admin', () => ({ supabaseAdmin: () => { throw new Error('não deveria ir ao banco') } }))
 
-import { corpoAssinatura, DIAS_DE_TESTE, linkReaproveitavel, temDireitoAoTeste, type Preapproval } from './cobranca'
+import { corpoAssinatura, DIAS_DE_TESTE, linkReaproveitavel, temDireitoAoTeste, testeAplicado, type Preapproval } from './cobranca'
 
 const base = { empresaId: 'e1', empresaNome: 'Assistência X', email: 'dono@x.com', voltarPara: 'https://x/volta', valorCentavos: 43700 }
 
@@ -61,5 +61,20 @@ describe('linkReaproveitavel', () => {
     expect(linkReaproveitavel(p({ status: 'cancelled' }), 43700, false, agora)).toBeNull()
     expect(linkReaproveitavel(p({ init_point: undefined }), 43700, false, agora)).toBeNull()
     expect(linkReaproveitavel(null, 43700, false, agora)).toBeNull()
+  })
+})
+
+describe('testeAplicado', () => {
+  const agora = new Date('2026-12-10T12:00:00Z')
+  const base: Preapproval = { id: 'p1', status: 'pending' }
+  it('aceita próxima cobrança daqui a 7 dias', () => {
+    expect(testeAplicado({ ...base, next_payment_date: '2026-12-17T12:00:00Z' }, agora)).toBe(true)
+  })
+  it('usa a data de início se não vier a próxima cobrança', () => {
+    expect(testeAplicado({ ...base, auto_recurring: { start_date: '2026-12-17T12:00:00Z' } }, agora)).toBe(true)
+  })
+  it('recusa cobrança hoje ou sem nenhuma data', () => {
+    expect(testeAplicado({ ...base, next_payment_date: '2026-12-10T12:00:00Z' }, agora)).toBe(false)
+    expect(testeAplicado(base, agora)).toBe(false)
   })
 })
