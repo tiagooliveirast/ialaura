@@ -1,6 +1,6 @@
 import { reais, type Periodo } from '@ialaura/shared'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { enviarModelo, enviarModelo as enviarModeloReal } from '@/lib/whatsapp'
+import { enviarModelo } from '@/lib/whatsapp'
 import { descreverVaga } from './agenda'
 import { MODELOS, textoDoModelo } from './modelos'
 
@@ -76,8 +76,11 @@ export async function enviarLembretesVencidos(
   limite = 200,
   opcoes: OpcoesLembretes = {},
 ): Promise<{ enviados: number; falhas: number; cancelados: number }> {
+  if ((opcoes.enviar || opcoes.conta) && !opcoes.empresaId) {
+    throw new Error('Envio trocado ou conta de teste só valem com empresaId (senão marcaria lembretes reais como enviados).')
+  }
   const sb = supabaseAdmin()
-  const enviarModelo = opcoes.enviar ?? enviarModeloReal
+  const enviar = opcoes.enviar ?? enviarModelo
   let consulta = sb
     .from('lembretes')
     .select(
@@ -163,11 +166,11 @@ export async function enviarLembretesVencidos(
       if (l.motivo === 'vespera' && a.status === 'confirmado') {
         // Já confirmada antes (por exemplo, na hora de marcar): só lembra, sem pedir de novo.
         const p = [primeiroNome(a.cliente.nome), conta.nome, turno]
-        const waId = await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.lembreteVespera.nome, p)
+        const waId = await enviar(conta.phone_number_id, a.cliente.telefone, MODELOS.lembreteVespera.nome, p)
         await registrarNaConversa(sb, l.empresa_id, a.cliente.telefone, textoDoModelo(MODELOS.lembreteVespera.texto, p), waId)
       } else if (l.motivo === 'vespera') {
         const p = [primeiroNome(a.cliente.nome), conta.nome, turno]
-        const waId = await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.confirmarVisita.nome, p)
+        const waId = await enviar(conta.phone_number_id, a.cliente.telefone, MODELOS.confirmarVisita.nome, p)
         await registrarNaConversa(sb, l.empresa_id, a.cliente.telefone, textoDoModelo(MODELOS.confirmarVisita.texto, p), waId)
         // Se não responder até a tarde, a Laura pergunta de novo (uma vez só).
         await sb.from('lembretes').insert({
@@ -199,11 +202,11 @@ export async function enviarLembretesVencidos(
           continue
         }
         const p = [primeiroNome(a.cliente.nome), turno]
-        const waId = await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.cobrarConfirmacao.nome, p)
+        const waId = await enviar(conta.phone_number_id, a.cliente.telefone, MODELOS.cobrarConfirmacao.nome, p)
         await registrarNaConversa(sb, l.empresa_id, a.cliente.telefone, textoDoModelo(MODELOS.cobrarConfirmacao.texto, p), waId)
       } else if (l.motivo === 'retomar_orcamento') {
         const p = [primeiroNome(a.cliente.nome), conta.nome, reais(a.orcamento_centavos ?? 0)]
-        const waId = await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.retomarOrcamento.nome, p)
+        const waId = await enviar(conta.phone_number_id, a.cliente.telefone, MODELOS.retomarOrcamento.nome, p)
         await registrarNaConversa(sb, l.empresa_id, a.cliente.telefone, textoDoModelo(MODELOS.retomarOrcamento.texto, p), waId)
       } else if (l.motivo === 'manutencao_programada') {
         const para = a.tecnico?.telefone ?? conta.telefone
@@ -211,7 +214,7 @@ export async function enviarLembretesVencidos(
           await cancelar('Nem o técnico nem a empresa têm telefone cadastrado.')
           continue
         }
-        await enviarModelo(conta.phone_number_id, para, MODELOS.manutencaoTecnico.nome, [
+        await enviar(conta.phone_number_id, para, MODELOS.manutencaoTecnico.nome, [
           a.cliente.nome,
           quando,
           [a.cliente.endereco, a.cliente.bairro].filter(Boolean).join(', ') || 'endereço não informado',
@@ -227,7 +230,7 @@ export async function enviarLembretesVencidos(
           await cancelar('Pesquisa já respondida ou inexistente.')
           continue
         }
-        await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.pesquisa.nome, [
+        await enviar(conta.phone_number_id, a.cliente.telefone, MODELOS.pesquisa.nome, [
           primeiroNome(a.cliente.nome),
           conta.nome,
           `${siteUrl()}/p/${pesquisa.token}`,

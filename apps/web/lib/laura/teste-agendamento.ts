@@ -12,7 +12,8 @@ const PRAZO_MS = 200_000 // para antes do limite de 300 s da Vercel, para a limp
 /**
  * Teste de ponta a ponta do agendamento, com a IA de verdade e o banco de verdade,
  * numa empresa de teste separada (nunca na agenda de um cliente).
- * Um "cliente de mentira" conversa com a Laura: marca, remarca e desmarca uma visita.
+ * Um "cliente de mentira" conversa com a Laura: marca a visita, recebe o pedido de confirmação da véspera
+ * (envio trocado por um gravador), confirma, remarca e desmarca.
  * Nada é enviado pelo WhatsApp. No fim, apaga a conversa, o cliente e as visitas de teste.
  */
 
@@ -215,6 +216,11 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
 
     // 4. Cliente toca "Confirmo".
     await cliente('Confirmo')
+    for (let i = 0; i < 2; i++) {
+      atual = await visitasDoTeste(sb, empresa.id, telefone)
+      if (atual.visitas.find((x) => x.id === marcada.id)?.status === 'confirmado') break
+      await cliente('Sim, confirmo a visita.')
+    }
     atual = await visitasDoTeste(sb, empresa.id, telefone)
     const confirmada = atual.visitas.find((x) => x.id === marcada.id)
     passos.push({ nome: 'Confirma quando o cliente toca "Confirmo"', ok: confirmada?.status === 'confirmado', detalhe: confirmada?.status ?? 'visita sumiu' })

@@ -31,11 +31,19 @@ export async function enviarModeloDeTeste(form: FormData) {
   const volta = '/admin/teste'
   if (!para) redirect(`${volta}?envio=${encodeURIComponent('Telefone inválido. Use DDD + número.')}`)
   const sb = supabaseAdmin()
+  // Limite: cada envio custa e mexe na qualidade do número na Meta.
+  const { count: recentes } = await sb
+    .from('auditoria')
+    .select('id', { count: 'exact', head: true })
+    .eq('acao', 'envio_modelo_teste')
+    .gte('criado_em', new Date(Date.now() - 3600_000).toISOString())
+  if ((recentes ?? 0) >= 5) redirect(`${volta}?envio=${encodeURIComponent('Limite de 5 envios de teste por hora. Tente mais tarde.')}`)
   const { data: membro } = await sb
     .from('membros')
     .select('empresa_id, nome, empresa:empresas(nome)')
     .eq('user_id', user.id)
     .eq('papel', 'dono')
+    .order('criado_em')
     .limit(1)
     .maybeSingle<{ empresa_id: string; nome: string; empresa: { nome: string } | null }>()
   const { data: conta } = membro
@@ -53,7 +61,13 @@ export async function enviarModeloDeTeste(form: FormData) {
     ])
     msg = `Enviado (id ${waId ?? 'sem id'}). Confira o WhatsApp do número ${para}.`
   } catch (e) {
-    msg = `A Meta recusou: ${e instanceof Error ? e.message : String(e)}`
+    msg = `A Meta recusou: ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`
   }
+  await sb.from('auditoria').insert({
+    empresa_id: membro.empresa_id,
+    autor_id: user.id,
+    acao: 'envio_modelo_teste',
+    dados: { para, resultado: msg },
+  })
   redirect(`${volta}?envio=${encodeURIComponent(msg)}`)
 }
