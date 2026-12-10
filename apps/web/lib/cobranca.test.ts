@@ -16,6 +16,7 @@ describe('corpoAssinatura', () => {
       transaction_amount: 437,
       currency_id: 'BRL',
       start_date: '2026-12-17T12:00:00.000Z',
+      end_date: '2036-12-17T12:00:00.000Z',
     })
     expect(c.external_reference).toBe('e1')
     expect(c.status).toBe('pending')
@@ -23,29 +24,42 @@ describe('corpoAssinatura', () => {
   it('sem teste: cobra já, sem data de início', () => {
     const c = corpoAssinatura({ ...base, comTeste: false, valorCentavos: 49200 })
     expect(c.auto_recurring).not.toHaveProperty('start_date')
+    expect(c.auto_recurring).not.toHaveProperty('end_date')
     expect(c.auto_recurring.transaction_amount).toBe(492)
   })
 })
 
 describe('temDireitoAoTeste', () => {
-  it('só na primeira vez ou se a anterior nunca foi paga', () => {
-    expect(temDireitoAoTeste(null, null)).toBe(true)
-    expect(temDireitoAoTeste('p1', 'pending')).toBe(true)
-    expect(temDireitoAoTeste('p1', 'cancelled')).toBe(false)
-    expect(temDireitoAoTeste('p1', 'paused')).toBe(false)
-    expect(temDireitoAoTeste('p1', null)).toBe(false)
+  it('só enquanto nenhuma assinatura foi autorizada', () => {
+    expect(temDireitoAoTeste(null)).toBe(true)
+    expect(temDireitoAoTeste('2026-12-01T00:00:00Z')).toBe(false)
   })
 })
 
 describe('linkReaproveitavel', () => {
-  const p = (x: Partial<Preapproval>): Preapproval => ({ id: 'p1', status: 'pending', init_point: 'https://mp/link', auto_recurring: { transaction_amount: 437 }, ...x })
-  it('reaproveita link pendente com o mesmo valor', () => {
-    expect(linkReaproveitavel(p({}), 43700)).toBe('https://mp/link')
+  const agora = new Date('2026-12-10T12:00:00Z')
+  const p = (x: Partial<Preapproval>, inicio?: string): Preapproval => ({
+    id: 'p1',
+    status: 'pending',
+    init_point: 'https://mp/link',
+    auto_recurring: { transaction_amount: 437, ...(inicio ? { start_date: inicio } : {}) },
+    ...x,
+  })
+  it('reaproveita link de teste recente com o mesmo valor', () => {
+    expect(linkReaproveitavel(p({}, '2026-12-17T11:00:00Z'), 43700, true, agora)).toBe('https://mp/link')
+  })
+  it('não reaproveita link de teste velho (os 7 dias ficariam curtos)', () => {
+    expect(linkReaproveitavel(p({}, '2026-12-12T12:00:00Z'), 43700, true, agora)).toBeNull()
+    expect(linkReaproveitavel(p({}), 43700, true, agora)).toBeNull()
+  })
+  it('sem teste: só reaproveita link que também é sem teste', () => {
+    expect(linkReaproveitavel(p({}), 43700, false, agora)).toBe('https://mp/link')
+    expect(linkReaproveitavel(p({}, '2026-12-17T11:00:00Z'), 43700, false, agora)).toBeNull()
   })
   it('não reaproveita com valor diferente, status diferente ou sem link', () => {
-    expect(linkReaproveitavel(p({}), 49200)).toBeNull()
-    expect(linkReaproveitavel(p({ status: 'cancelled' }), 43700)).toBeNull()
-    expect(linkReaproveitavel(p({ init_point: undefined }), 43700)).toBeNull()
-    expect(linkReaproveitavel(null, 43700)).toBeNull()
+    expect(linkReaproveitavel(p({}), 49200, false, agora)).toBeNull()
+    expect(linkReaproveitavel(p({ status: 'cancelled' }), 43700, false, agora)).toBeNull()
+    expect(linkReaproveitavel(p({ init_point: undefined }), 43700, false, agora)).toBeNull()
+    expect(linkReaproveitavel(null, 43700, false, agora)).toBeNull()
   })
 })

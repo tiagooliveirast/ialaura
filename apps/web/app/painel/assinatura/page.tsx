@@ -1,17 +1,18 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { mensalidade, PRECOS, reais } from '@ialaura/shared'
-import { cobrancaAtiva, contarTecnicosAdicionais, DIAS_DE_TESTE, sincronizar } from '@/lib/cobranca'
+import { cobrancaAtiva, contarTecnicosAdicionais, DIAS_DE_TESTE, sincronizar, temDireitoAoTeste } from '@/lib/cobranca'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { siteUrl } from '@/lib/laura/lembretes'
 import { exigirMembro } from '@/lib/sessao'
 import { assinar } from './acoes'
+import { BotaoAssinar } from './BotaoAssinar'
 
 export const metadata: Metadata = { title: 'Assinatura' }
 export const dynamic = 'force-dynamic'
 
 const STATUS = {
-  pendente: 'Aguardando o primeiro pagamento',
+  pendente: 'Falta cadastrar o cartão',
   ativa: 'Ativa',
   inadimplente: 'Pagamento atrasado',
   cancelada: 'Cancelada',
@@ -23,6 +24,8 @@ type Assinatura = {
   tecnicos_cobrados: number
   proxima_cobranca: string | null
   mp_preapproval_id: string | null
+  teste_usado_em: string | null
+  cobrancas_pagas: number
 }
 
 export default async function PaginaAssinatura({
@@ -37,7 +40,7 @@ export default async function PaginaAssinatura({
   const lerAssinatura = () =>
     sb
       .from('assinaturas')
-      .select('status, isenta, tecnicos_cobrados, proxima_cobranca, mp_preapproval_id')
+      .select('status, isenta, tecnicos_cobrados, proxima_cobranca, mp_preapproval_id, teste_usado_em, cobrancas_pagas')
       .eq('empresa_id', membro.empresa_id)
       .maybeSingle<Assinatura>()
 
@@ -57,24 +60,30 @@ export default async function PaginaAssinatura({
     admin.from('empresas').select('slug').eq('id', membro.empresa_id).single<{ slug: string }>(),
     admin
       .from('empresas')
-      .select('id, assinaturas(status, isenta), indicacao_recompensada_em')
+      .select('id, assinaturas(status, isenta, cobrancas_pagas), indicacao_recompensada_em')
       .eq('indicado_por', membro.empresa_id),
   ])
   const ind = (indicadas ?? []) as unknown as Array<{
     id: string
-    assinaturas: { status: string; isenta: boolean } | null
+    assinaturas: { status: string; isenta: boolean; cobrancas_pagas: number } | null
     indicacao_recompensada_em: string | null
   }>
-  const indPagando = ind.filter((i) => i.assinaturas?.status === 'ativa' && !i.assinaturas.isenta).length
+  const indPagando = ind.filter(
+    (i) => i.assinaturas?.status === 'ativa' && !i.assinaturas.isenta && i.assinaturas.cobrancas_pagas > 0,
+  ).length
   const linkIndicacao = minha ? `${siteUrl()}/i/${minha.slug}` : null
   const valor = mensalidade(Math.max(adicionais, a?.tecnicos_cobrados ?? 0))
-  // Mesmo critério de lib/cobranca (temDireitoAoTeste): primeira vez, ou link aberto e nunca pago.
-  const comTeste = !a?.mp_preapproval_id || a.status === 'pendente'
+  // Mesmo critério de lib/cobranca (temDireitoAoTeste).
+  const comTeste = temDireitoAoTeste(a?.teste_usado_em ?? null)
+  const emTeste = a?.status === 'ativa' && !a.isenta && a.cobrancas_pagas === 0 && !!a.proxima_cobranca
+  const dataBr = (iso: string) => iso.split('-').reverse().join('/')
   const situacao = a?.isenta
     ? 'Liberada sem cobrança'
     : !a?.mp_preapproval_id
       ? 'Ainda não assinada'
-      : STATUS[a.status ?? 'pendente']
+      : emTeste
+        ? `Teste grátis até ${dataBr(a.proxima_cobranca!)}`
+        : STATUS[a.status ?? 'pendente']
 
   return (
     <div className="estreito sem-topo largura-media">
@@ -114,7 +123,7 @@ export default async function PaginaAssinatura({
         </div>
         {a?.proxima_cobranca && (
           <div>
-            <dt>Próxima cobrança</dt>
+            <dt>{emTeste ? 'Primeira cobrança' : 'Próxima cobrança'}</dt>
             <dd className="numero">{a.proxima_cobranca.split('-').reverse().join('/')}</dd>
           </div>
         )}
@@ -134,7 +143,8 @@ export default async function PaginaAssinatura({
               não paga nada.
             </p>
           )}
-          <button className="botao">{comTeste ? `Começar os ${DIAS_DE_TESTE} dias grátis` : 'Assinar pelo Mercado Pago'}</button>
+          {!comTeste && <p>A cobrança começa hoje, porque esta empresa já usou os {DIAS_DE_TESTE} dias grátis.</p>}
+          <BotaoAssinar rotulo={comTeste ? `Começar os ${DIAS_DE_TESTE} dias grátis` : 'Assinar pelo Mercado Pago'} />
           <p className="fraco" style={{ marginTop: 8 }}>
             Cobrança mensal no cartão pelo Mercado Pago. Ao adicionar um técnico, a próxima fatura já vem com ele. Ao remover,
             ele ainda aparece na fatura seguinte.
