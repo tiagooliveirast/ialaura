@@ -5,9 +5,13 @@
   "scripts": {
     "dev": "pnpm --filter @ialaura/web dev",
     "build": "pnpm --filter @ialaura/web build",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.9"
   }
 }
