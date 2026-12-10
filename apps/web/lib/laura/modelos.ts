@@ -83,6 +83,22 @@ export const MODELOS = {
   },
 } as const
 
+/**
+ * Modelos da própria plataforma (avisos para a equipe da IA Laura). Ficam só na conta de WhatsApp da
+ * empresa do admin, nunca na conta dos clientes.
+ */
+export const MODELOS_PLATAFORMA = {
+  avisoPedidoConexao: {
+    nome: 'laura_aviso_pedido_conexao',
+    texto:
+      'Novo pedido na IA Laura: a empresa {{1}} pediu para conectar o WhatsApp {{2}}. Abra a área de administração para ligar o número.',
+    exemplo: ['Sheik Manutenções', '(71) 99999-0000'],
+  },
+} as const
+
+type Modelo = { nome: string; texto: string; exemplo: readonly string[]; botoes?: readonly string[] }
+const LAURA: readonly Modelo[] = Object.values(MODELOS)
+
 /** Texto do modelo com os parâmetros preenchidos, para guardar na conversa o que o cliente recebeu. */
 export function textoDoModelo(texto: string, parametros: string[]): string {
   return texto.replace(/\{\{(\d+)\}\}/g, (_, n: string) => parametros[Number(n) - 1] ?? '')
@@ -99,7 +115,7 @@ function token(): string {
 }
 
 /** Situação de cada modelo da Laura na conta (APPROVED, PENDING, REJECTED ou "não cadastrado"). */
-export async function situacaoModelos(wabaId: string): Promise<SituacaoModelo[]> {
+export async function situacaoModelos(wabaId: string, lista: readonly Modelo[] = LAURA): Promise<SituacaoModelo[]> {
   const resp = await fetch(
     `https://graph.facebook.com/${VERSAO}/${wabaId}/message_templates?fields=name,status&limit=200`,
     { headers: { Authorization: `Bearer ${token()}` } },
@@ -107,16 +123,16 @@ export async function situacaoModelos(wabaId: string): Promise<SituacaoModelo[]>
   const dados = (await resp.json().catch(() => ({}))) as { data?: Array<{ name: string; status: string }>; error?: { message?: string } }
   if (!resp.ok) throw new ErroWhatsapp(`Não foi possível ler os modelos: ${dados.error?.message ?? resp.status}`)
   const existentes = new Map((dados.data ?? []).map((m) => [m.name, m.status]))
-  return Object.values(MODELOS).map((m) => ({ nome: m.nome, status: existentes.get(m.nome) ?? 'não cadastrado' }))
+  return lista.map((m) => ({ nome: m.nome, status: existentes.get(m.nome) ?? 'não cadastrado' }))
 }
 
 /** Cadastra os modelos que faltam. Os que já existem ficam como estão. */
-export async function cadastrarModelos(wabaId: string): Promise<SituacaoModelo[]> {
-  const atuais = await situacaoModelos(wabaId)
+export async function cadastrarModelos(wabaId: string, lista: readonly Modelo[] = LAURA): Promise<SituacaoModelo[]> {
+  const atuais = await situacaoModelos(wabaId, lista)
   const faltando = new Set(atuais.filter((s) => s.status === 'não cadastrado').map((s) => s.nome))
 
   const falhas: string[] = []
-  for (const m of Object.values(MODELOS)) {
+  for (const m of lista) {
     if (!faltando.has(m.nome)) continue
     const resp = await fetch(`https://graph.facebook.com/${VERSAO}/${wabaId}/message_templates`, {
       method: 'POST',
@@ -127,7 +143,7 @@ export async function cadastrarModelos(wabaId: string): Promise<SituacaoModelo[]
         category: 'UTILITY',
         components: [
           { type: 'BODY', text: m.texto, example: { body_text: [m.exemplo] } },
-          ...('botoes' in m
+          ...(m.botoes
             ? [{ type: 'BUTTONS', buttons: m.botoes.map((text) => ({ type: 'QUICK_REPLY', text })) }]
             : []),
         ],
@@ -144,5 +160,8 @@ export async function cadastrarModelos(wabaId: string): Promise<SituacaoModelo[]
     }
   }
   if (falhas.length) throw new ErroWhatsapp(`A Meta recusou ${falhas.length} modelo(s). ${falhas.join(' · ')}`)
-  return situacaoModelos(wabaId)
+  return situacaoModelos(wabaId, lista)
 }
+
+/** Os modelos de aviso da plataforma, para listar e cadastrar só na conta do admin. */
+export const LISTA_PLATAFORMA: readonly Modelo[] = Object.values(MODELOS_PLATAFORMA)

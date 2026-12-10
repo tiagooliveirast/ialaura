@@ -4,6 +4,7 @@ import { lerConhecimento } from '@/lib/laura/conhecimento'
 import { exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { numeroDoWhatsapp } from '@/lib/whatsapp'
+import { telefoneLegivel } from '@/lib/laura/avisos-plataforma'
 import { desconectarWhatsapp, pausarWhatsapp, pedirConexaoWhatsapp, salvarConfiguracoes } from './acoes'
 
 export const metadata: Metadata = { title: 'Configurações' }
@@ -16,6 +17,7 @@ type Empresa = {
   tecnico_ve_valores: boolean
   resumo_telefone: string | null
   conhecimento: unknown
+  telefone: string | null
 }
 
 export default async function Configuracoes({
@@ -30,7 +32,7 @@ export default async function Configuracoes({
   const [{ data: empresa }, { data: conta }] = await Promise.all([
     sb
       .from('empresas')
-      .select('vagas_por_periodo, link_avaliacao_google, mostrar_valores_tv, resumo_diario, resumo_telefone, tecnico_ve_valores, conhecimento')
+      .select('vagas_por_periodo, link_avaliacao_google, mostrar_valores_tv, resumo_diario, resumo_telefone, tecnico_ve_valores, conhecimento, telefone')
       .eq('id', membro.empresa_id)
       .single<Empresa>(),
     supabaseAdmin()
@@ -46,12 +48,12 @@ export default async function Configuracoes({
     ? { data: null }
     : await supabaseAdmin()
         .from('auditoria')
-        .select('criado_em')
+        .select('criado_em, dados')
         .eq('empresa_id', membro.empresa_id)
         .eq('acao', 'whatsapp_pedido')
         .order('criado_em', { ascending: false })
         .limit(1)
-        .maybeSingle<{ criado_em: string }>()
+        .maybeSingle<{ criado_em: string; dados: { telefone?: string } | null }>()
 
   return (
     <div className="estreito sem-topo largura-media">
@@ -169,15 +171,21 @@ export default async function Configuracoes({
           </>
         ) : pedido ? (
           <p className="apoio">
-            Pedido recebido em {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}. Nossa equipe está conectando o seu
-            WhatsApp e avisa você quando a Laura começar a responder.
+            Pedido recebido em {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}
+            {pedido.dados?.telefone ? ` para o número ${telefoneLegivel(pedido.dados.telefone)}` : ''}. Nossa equipe fala com
+            você para conectar e avisa quando a Laura começar a responder.
           </p>
         ) : (
           <>
             <p className="apoio">
-              Conecte o WhatsApp da empresa para a Laura atender seus clientes. Você continua usando o WhatsApp no celular.
+              Conecte o WhatsApp da empresa para a Laura atender seus clientes. Nossa equipe fala com você antes de ligar.
             </p>
-            <form action={pedirConexaoWhatsapp}>
+            <form className="formulario" action={pedirConexaoWhatsapp}>
+              <label className="campo">
+                <span>Número do WhatsApp que a Laura vai atender</span>
+                <input name="telefone" type="tel" inputMode="tel" autoComplete="tel" required defaultValue={empresa?.telefone ?? ''} />
+                <small>Com DDD, por exemplo 71 99999-0000.</small>
+              </label>
               <button className="botao">Conectar WhatsApp</button>
             </form>
           </>

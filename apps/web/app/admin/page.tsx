@@ -7,6 +7,7 @@ import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
 import { avaliarSaude } from '@/lib/saude'
 import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 import { alternarIsencao, exigirAdmin, marcarIndicacaoRecompensada } from './acoes'
+import { Avisos } from './Avisos'
 import { BlocosMetricas } from './Metricas'
 import './admin.css'
 
@@ -46,9 +47,19 @@ function diasDesde(iso: string | null): number | null {
   return iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400_000) : null
 }
 
-export default async function Admin({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
+const SALVOS: Record<string, string> = {
+  avisos: 'WhatsApp dos avisos salvo.',
+  'modelo-aviso': 'Modelo do aviso enviado para a Meta. A aprovação leva de minutos a algumas horas.',
+  'aviso-teste': 'Aviso de teste enviado. Confira o seu WhatsApp.',
+}
+
+export default async function Admin({
+  searchParams,
+}: {
+  searchParams: Promise<{ periodo?: string; erro?: string; salvo?: string }>
+}) {
   await exigirAdmin()
-  const { periodo } = await searchParams
+  const { periodo, erro, salvo } = await searchParams
   const { inicio, dias, chave } = inicioDoPeriodo(periodo)
   const sb = supabaseAdmin()
 
@@ -337,6 +348,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </ul>
         </section>
       )}
+
+      <Avisos erro={erro} salvo={salvo ? SALVOS[salvo] : undefined} />
 
       <section className="secao-admin">
         <h2>Atenção</h2>

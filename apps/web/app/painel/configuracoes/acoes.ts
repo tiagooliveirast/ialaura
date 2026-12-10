@@ -3,6 +3,8 @@
 import { normalizarTelefone } from '@ialaura/shared'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
+import { avisarPedidoConexao } from '@/lib/laura/avisos-plataforma'
 import { comErro, exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
@@ -60,11 +62,14 @@ export async function salvarConfiguracoes(form: FormData) {
 
 /**
  * O dono pede para conectar o WhatsApp. A conexão técnica com a Meta é feita pela equipe da plataforma
- * (painel /admin); aqui só registramos o pedido para aparecer lá.
+ * (painel /admin); aqui registramos o pedido com o número e avisamos a equipe no WhatsApp.
  */
-export async function pedirConexaoWhatsapp() {
+export async function pedirConexaoWhatsapp(form: FormData) {
   const { membro, user } = await exigirMembro()
   if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono da empresa pode conectar o WhatsApp.'))
+  const numero = normalizarTelefone(texto(form, 'telefone', 30))
+  if (!numero) redirect(comErro(VOLTA, 'Escreva o número do WhatsApp da empresa com DDD, por exemplo 71 99999-0000.'))
+
   const sb = supabaseAdmin()
   const { data: ja } = await sb
     .from('auditoria')
@@ -73,8 +78,20 @@ export async function pedirConexaoWhatsapp() {
     .eq('acao', 'whatsapp_pedido')
     .gte('criado_em', new Date(Date.now() - 86_400_000).toISOString())
     .limit(1)
+  // Um pedido por dia: clicar de novo não manda outro aviso para a equipe.
   if (!ja?.length) {
-    await sb.from('auditoria').insert({ empresa_id: membro.empresa_id, autor_id: user.id, acao: 'whatsapp_pedido' })
+    const { error } = await sb
+      .from('auditoria')
+      .insert({ empresa_id: membro.empresa_id, autor_id: user.id, acao: 'whatsapp_pedido', dados: { telefone: numero } })
+    if (error) redirect(comErro(VOLTA, `Não foi possível registrar o pedido: ${error.message}. Tente de novo.`))
+    const { data: empresa } = await sb.from('empresas').select('nome').eq('id', membro.empresa_id).single<{ nome: string }>()
+    const empresaNome = empresa?.nome ?? ''
+    after(async () => {
+      const r = await avisarPedidoConexao(empresaNome, numero)
+      await supabaseAdmin()
+        .from('auditoria')
+        .insert({ empresa_id: membro.empresa_id, acao: 'aviso_pedido_conexao', dados: r })
+    })
   }
   revalidatePath(VOLTA)
   redirect(`${VOLTA}?salvo=pedido`)
