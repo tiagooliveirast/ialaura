@@ -5,6 +5,7 @@ import { inicioDoPeriodo, MOTIVOS_CREDITO, PERIODOS_ADMIN, totalLaura, type Fatu
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
 import { avaliarSaude } from '@/lib/saude'
+import { SLUG_TESTE } from '@/lib/laura/teste-agendamento'
 import { alternarIsencao, exigirAdmin, marcarIndicacaoRecompensada } from './acoes'
 import { BlocosMetricas } from './Metricas'
 import './admin.css'
@@ -102,7 +103,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const valorRecuperado = recuperados.reduce((t, r) => t + (r.orcamento_centavos ?? 0), 0)
   const donoDe = new Map((donos ?? []).map((d) => [d.empresa_id, d as { nome: string; telefone: string | null }]))
 
-  const lista = (empresas ?? []) as unknown as Empresa[]
+  const lista = ((empresas ?? []) as unknown as Empresa[]).filter((e) => e.slug !== SLUG_TESTE)
   const metricas = m as Metricas | null
   const linhas = new Map(((porEmpresa ?? []) as PorEmpresa[]).map((p) => [p.empresa_id, p]))
   const whatsDe = new Map((whats ?? []).map((w) => [w.empresa_id, w.status]))
@@ -339,6 +340,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
 
       <section className="secao-admin">
         <h2>Atenção</h2>
+        <p>
+          <Link href="/admin/teste">Rodar o teste do agendamento</Link>{' '}
+          <span className="fraco">(conversa de mentira com a Laura, sem enviar nada)</span>
+        </p>
         <ul className="alertas">
           <li>
             <strong className="numero">{paradas.length}</strong> empresas pagantes sem uso há 7 dias ou mais
