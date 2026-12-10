@@ -606,6 +606,7 @@ a {
   border-radius: 8px;
   background: var(--superficie);
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* link comprido na mensagem não pode empurrar a tela para o lado */
   font-size: 0.9375rem;
 }
 
@@ -805,6 +806,7 @@ a {
 }
 
 .bloco-treino {
+  min-width: 0;
   background: var(--superficie);
   border: 1px solid var(--linha);
   border-radius: var(--raio-painel);
@@ -972,7 +974,8 @@ a {
 
 @media (max-width: 960px) {
   .treino-grade {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): a coluna não cresce além da tela por causa do conteúdo dos blocos. */
+    grid-template-columns: minmax(0, 1fr);
   }
   .treino-lado {
     position: static;

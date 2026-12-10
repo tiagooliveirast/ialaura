@@ -64,9 +64,14 @@
 
 .dono-numeros {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  /* 190px cabe "R$ 99.999,99" no tamanho grande; no celular estreito vira uma coluna em vez de estourar. */
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
   gap: 14px;
   margin: 0;
+}
+
+.dono-numeros > div {
+  min-width: 0;
 }
 
 .dono-numeros dt {
