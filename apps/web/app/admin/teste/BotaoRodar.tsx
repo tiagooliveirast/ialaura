@@ -11,3 +11,13 @@ export function BotaoRodar() {
     </button>
   )
 }
+
+/** Evita mandar dois modelos (pagos) com um toque duplo. */
+export function BotaoEnviar() {
+  const { pending } = useFormStatus()
+  return (
+    <button className="botao botao-claro" disabled={pending} aria-busy={pending}>
+      {pending ? 'Enviando…' : 'Mandar lembrete de teste'}
+    </button>
+  )
+}

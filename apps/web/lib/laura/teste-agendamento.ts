@@ -2,6 +2,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
 import { atender, type EmpresaIA } from './atendente'
 import { lerConhecimento } from './conhecimento'
+import { enviarLembretesVencidos } from './lembretes'
+import { MODELOS } from './modelos'
 import { hojeEm } from '@ialaura/shared'
 import { SLUG_TESTE } from './teste-constantes'
 
@@ -10,7 +12,8 @@ const PRAZO_MS = 200_000 // para antes do limite de 300 s da Vercel, para a limp
 /**
  * Teste de ponta a ponta do agendamento, com a IA de verdade e o banco de verdade,
  * numa empresa de teste separada (nunca na agenda de um cliente).
- * Um "cliente de mentira" conversa com a Laura: marca, remarca e desmarca uma visita.
+ * Um "cliente de mentira" conversa com a Laura: marca a visita, recebe o pedido de confirmação da véspera
+ * (envio trocado por um gravador), confirma, remarca e desmarca.
  * Nada é enviado pelo WhatsApp. No fim, apaga a conversa, o cliente e as visitas de teste.
  */
 
@@ -179,7 +182,50 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
       .eq('status', 'pendente')
     passos.push({ nome: 'Programa os lembretes da visita', ok: (lembretes ?? 0) > 0, detalhe: `${lembretes ?? 0} lembrete(s)` })
 
-    // 3. Remarcar.
+    // 3. Véspera: adianta o lembrete para agora e roda o envio de verdade, trocando só a Meta por um gravador.
+    const enviados: Array<{ para: string; modelo: string; parametros: string[] }> = []
+    await sb
+      .from('lembretes')
+      .update({ enviar_em: new Date(Date.now() - 60_000).toISOString() })
+      .eq('atendimento_id', marcada.id)
+      .eq('motivo', 'vespera')
+      .eq('status', 'pendente')
+    const envio = await enviarLembretesVencidos(20, {
+      empresaId: empresa.id,
+      conta: { phone_number_id: 'teste', nome: empresa.nome, telefone: null },
+      enviar: async (_pid, para, modelo, parametros) => {
+        enviados.push({ para, modelo, parametros })
+        return null
+      },
+    })
+    const pedidoConfirmacao = enviados.find((e) => e.para === telefone && e.modelo === MODELOS.confirmarVisita.nome)
+    passos.push({
+      nome: 'Na véspera, pede a confirmação com os botões Confirmo / Preciso remarcar',
+      ok: !!pedidoConfirmacao,
+      detalhe: pedidoConfirmacao
+        ? `${pedidoConfirmacao.modelo}: ${pedidoConfirmacao.parametros.join(' | ')}`
+        : `nada enviado (${JSON.stringify(envio)})`,
+    })
+    const { count: cobranca } = await sb
+      .from('lembretes')
+      .select('id', { count: 'exact', head: true })
+      .eq('atendimento_id', marcada.id)
+      .eq('motivo', 'cobrar_confirmacao')
+      .eq('status', 'pendente')
+    passos.push({ nome: 'Agenda a cobrança da confirmação para a tarde', ok: (cobranca ?? 0) === 1, detalhe: `${cobranca ?? 0}` })
+
+    // 4. Cliente toca "Confirmo".
+    await cliente('Confirmo')
+    for (let i = 0; i < 2; i++) {
+      atual = await visitasDoTeste(sb, empresa.id, telefone)
+      if (atual.visitas.find((x) => x.id === marcada.id)?.status === 'confirmado') break
+      await cliente('Sim, confirmo a visita.')
+    }
+    atual = await visitasDoTeste(sb, empresa.id, telefone)
+    const confirmada = atual.visitas.find((x) => x.id === marcada.id)
+    passos.push({ nome: 'Confirma quando o cliente toca "Confirmo"', ok: confirmada?.status === 'confirmado', detalhe: confirmada?.status ?? 'visita sumiu' })
+
+    // 5. Remarcar.
     await cliente(`Na verdade preciso remarcar. Pode ser ${descreverVaga(segunda)}?`)
     for (let i = 0; i < 2; i++) {
       atual = await visitasDoTeste(sb, empresa.id, telefone)
@@ -195,7 +241,7 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
       detalhe: remarcada ? `${remarcada.data} ${remarcada.periodo} (pedido: ${segunda.data} ${segunda.periodo})` : 'visita sumiu',
     })
 
-    // 4. Desmarcar.
+    // 6. Desmarcar.
     await cliente('Desculpa, consegui resolver aqui. Pode cancelar a visita, por favor.')
     for (let i = 0; i < 2; i++) {
       atual = await visitasDoTeste(sb, empresa.id, telefone)

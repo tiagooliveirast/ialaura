@@ -227,3 +227,7 @@
 .teste-execucao .alertas li {
   overflow-wrap: anywhere;
 }
+
+.admin .aviso {
+  overflow-wrap: anywhere;
+}
