@@ -1,6 +1,6 @@
 import { reais, type Periodo } from '@ialaura/shared'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { enviarModelo } from '@/lib/whatsapp'
+import { enviarModelo, enviarModelo as enviarModeloReal } from '@/lib/whatsapp'
 import { descreverVaga } from './agenda'
 import { MODELOS, textoDoModelo } from './modelos'
 
@@ -62,22 +62,36 @@ function primeiroNome(nome: string): string {
   return nome.trim().split(/\s+/)[0] ?? nome
 }
 
+export type OpcoesLembretes = {
+  /** Só os lembretes desta empresa (usado pelo teste automático). */
+  empresaId?: string
+  /** Troca o envio real pela Meta (o teste usa para conferir o que seria enviado). */
+  enviar?: typeof enviarModelo
+  /** Conta de WhatsApp a usar quando a empresa não tem uma (só no teste). */
+  conta?: { phone_number_id: string; nome: string; telefone: string | null }
+}
+
 /** Envia os lembretes vencidos. Rodado pela rotina diária. */
-export async function enviarLembretesVencidos(limite = 200): Promise<{ enviados: number; falhas: number; cancelados: number }> {
+export async function enviarLembretesVencidos(
+  limite = 200,
+  opcoes: OpcoesLembretes = {},
+): Promise<{ enviados: number; falhas: number; cancelados: number }> {
   const sb = supabaseAdmin()
-  const { data, error } = await sb
+  const enviarModelo = opcoes.enviar ?? enviarModeloReal
+  let consulta = sb
     .from('lembretes')
     .select(
       'id, empresa_id, atendimento_id, destinatario, motivo, enviar_em, tentativas, atendimento:atendimentos(data, periodo, status, cliente_id, orcamento_status, orcamento_centavos, cliente:clientes(nome, telefone, endereco, bairro), tecnico:membros(nome, telefone))',
     )
     .eq('status', 'pendente')
     .lte('enviar_em', new Date().toISOString())
-    .order('enviar_em')
-    .limit(limite)
+  if (opcoes.empresaId) consulta = consulta.eq('empresa_id', opcoes.empresaId)
+  const { data, error } = await consulta.order('enviar_em').limit(limite)
   if (error) throw new Error(`Não foi possível ler os lembretes: ${error.message}`)
 
   const contas = new Map<string, { phone_number_id: string; nome: string; telefone: string | null } | null>()
   async function contaDa(empresaId: string) {
+    if (opcoes.conta && empresaId === opcoes.empresaId) return opcoes.conta
     if (!contas.has(empresaId)) {
       const [{ data: conta }, { data: empresa }] = await Promise.all([
         sb.from('whatsapp_contas').select('phone_number_id, status').eq('empresa_id', empresaId).maybeSingle(),

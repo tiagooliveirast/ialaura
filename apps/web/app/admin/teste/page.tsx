@@ -5,7 +5,7 @@ import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 import { BotaoRodar } from './BotaoRodar'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { exigirAdmin } from '../acoes'
-import { rodarTesteAgendamento } from './acoes'
+import { enviarModeloDeTeste, rodarTesteAgendamento } from './acoes'
 import '../admin.css'
 
 export const metadata: Metadata = { title: 'Teste do agendamento · Admin', robots: { index: false } }
@@ -13,9 +13,9 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 /** Roda uma conversa de mentira com a Laura (marca, remarca e desmarca) numa empresa de teste. */
-export default async function TesteAgendamento({ searchParams }: { searchParams: Promise<{ resultado?: string }> }) {
+export default async function TesteAgendamento({ searchParams }: { searchParams: Promise<{ resultado?: string; envio?: string }> }) {
   await exigirAdmin()
-  const { resultado } = await searchParams
+  const { resultado, envio } = await searchParams
   const sb = supabaseAdmin()
   const { data: empresa } = await sb.from('empresas').select('id').eq('slug', SLUG_TESTE).maybeSingle<{ id: string }>()
   const { data: execucoes } = empresa
@@ -45,6 +45,26 @@ export default async function TesteAgendamento({ searchParams }: { searchParams:
       <form action={rodarTesteAgendamento}>
         <BotaoRodar />
       </form>
+
+      <section className="secao-admin">
+        <h2>Envio de verdade pela Meta</h2>
+        <p className="apoio">
+          Manda o lembrete da véspera (modelo aprovado) pelo número da sua empresa para o telefone abaixo. Confirma que a
+          Meta aceita mensagens iniciadas pela empresa (modelo aprovado e forma de pagamento na conta).
+        </p>
+        {envio && (
+          <p className={envio.startsWith('Enviado') ? 'aviso aviso-certo' : 'aviso aviso-erro'} role="status">
+            {envio}
+          </p>
+        )}
+        <form action={enviarModeloDeTeste} className="formulario">
+          <label className="campo">
+            <span>Telefone com DDD</span>
+            <input name="telefone" inputMode="tel" autoComplete="tel" required />
+          </label>
+          <button className="botao botao-claro">Mandar lembrete de teste</button>
+        </form>
+      </section>
 
       <section className="secao-admin">
         <h2>Últimas execuções</h2>
