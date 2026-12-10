@@ -15,8 +15,17 @@ export function cobrancaAtiva(): boolean {
 
 function token(): string {
   const t = process.env.MERCADOPAGO_ACCESS_TOKEN
-  if (!t) throw new Error('Falta MERCADOPAGO_ACCESS_TOKEN no ambiente.')
+  if (!t) throw new Error('O pagamento pelo Mercado Pago ainda não foi configurado (falta MERCADOPAGO_ACCESS_TOKEN). Fale com o suporte da IA Laura.')
   return t
+}
+
+class ErroMp extends Error {
+  constructor(
+    readonly status: number,
+    mensagem: string,
+  ) {
+    super(mensagem)
+  }
 }
 
 async function mp<T>(caminho: string, init: RequestInit = {}): Promise<T> {
@@ -25,17 +34,24 @@ async function mp<T>(caminho: string, init: RequestInit = {}): Promise<T> {
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
   })
   const dados = (await resp.json().catch(() => ({}))) as T & { message?: string }
-  if (!resp.ok) throw new Error(`Mercado Pago recusou (${resp.status}): ${dados.message ?? 'sem detalhe'}`)
+  if (!resp.ok) {
+    console.error('mercadopago', caminho, resp.status, dados.message)
+    throw new ErroMp(
+      resp.status,
+      `O Mercado Pago não aceitou o pedido agora (${resp.status}). Tente de novo em alguns minutos; se continuar, fale com o suporte da IA Laura.`,
+    )
+  }
   return dados
 }
 
-type Preapproval = {
+export type Preapproval = {
   id: string
   status: 'pending' | 'authorized' | 'paused' | 'cancelled'
   init_point?: string
   next_payment_date?: string
   external_reference?: string
-  auto_recurring?: { transaction_amount?: number }
+  auto_recurring?: { transaction_amount?: number; start_date?: string }
+  summarized?: { charged_quantity?: number | null }
 }
 
 const STATUS: Record<Preapproval['status'], 'pendente' | 'ativa' | 'inadimplente' | 'cancelada'> = {
@@ -56,28 +72,155 @@ export async function contarTecnicosAdicionais(empresaId: string): Promise<numbe
   return Math.max(0, (count ?? 0) - 1)
 }
 
+/** Dias grátis na primeira assinatura. O cartão é cadastrado no início; a primeira cobrança vem depois. */
+export const DIAS_DE_TESTE = 7
+
+export type DadosAssinatura = {
+  empresaId: string
+  empresaNome: string
+  email: string
+  voltarPara: string
+  valorCentavos: number
+  comTeste: boolean
+  agora?: Date
+}
+
+export function datasDoTeste(agora: Date): { start_date: string; end_date: string } {
+  const inicio = new Date(agora.getTime() + DIAS_DE_TESTE * 86_400_000)
+  const fim = new Date(inicio)
+  fim.setUTCFullYear(fim.getUTCFullYear() + 10)
+  return { start_date: inicio.toISOString(), end_date: fim.toISOString() }
+}
+
+/** Corpo do preapproval do Mercado Pago (assinatura sem plano, com o cartão na página do Mercado Pago). */
+export function corpoAssinatura(d: DadosAssinatura) {
+  return {
+    reason: `IA Laura - ${d.empresaNome || 'assinatura'}`.slice(0, 120),
+    external_reference: d.empresaId,
+    payer_email: d.email,
+    back_url: d.voltarPara,
+    status: 'pending',
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: 'months',
+      transaction_amount: d.valorCentavos / 100,
+      currency_id: 'BRL',
+      // Teste grátis: o cartão é cadastrado agora e a primeira cobrança só sai no start_date (campo documentado
+      // da assinatura sem plano; o free_trial do Mercado Pago é para assinatura com plano).
+      // A documentação diz que start_date só vale junto com end_date; o fim fica bem longe (10 anos).
+      ...(d.comTeste ? datasDoTeste(d.agora ?? new Date()) : {}),
+    },
+  }
+}
+
+/**
+ * Já existe uma assinatura aberta no Mercado Pago? Reaproveita o link em vez de criar outra
+ * (dois cliques ou voltar da página de pagamento não podem gerar duas assinaturas).
+ */
+export function linkReaproveitavel(p: Preapproval | null, valorCentavos: number, comTeste: boolean, agora = new Date()): string | null {
+  if (!p || p.status !== 'pending' || !p.init_point) return null
+  const valorAtual = Math.round((p.auto_recurring?.transaction_amount ?? -1) * 100)
+  if (valorAtual !== valorCentavos) return null
+  const inicio = p.auto_recurring?.start_date ? new Date(p.auto_recurring.start_date).getTime() : null
+  if (comTeste) {
+    // Os 7 dias contam da criação do link: link velho daria teste encurtado (ou cobrança na hora).
+    if (inicio == null || inicio - agora.getTime() < (DIAS_DE_TESTE - 1) * 86_400_000) return null
+  } else if (inicio != null) {
+    return null
+  }
+  return p.init_point
+}
+
+/**
+ * A assinatura criada adia mesmo a primeira cobrança? Usa a próxima cobrança se o Mercado Pago informar,
+ * senão a data de início gravada. Sem nenhuma das duas, não dá para garantir: trata como não aplicado.
+ */
+export function testeAplicado(p: Preapproval, agora = new Date()): boolean {
+  const ref = p.next_payment_date ?? p.auto_recurring?.start_date
+  if (!ref) return false
+  return new Date(ref).getTime() >= agora.getTime() + (DIAS_DE_TESTE - 1) * 86_400_000
+}
+
+/** Fecha uma assinatura no Mercado Pago e confere que fechou (cancelar é irreversível lá). */
+async function fecharNoMp(id: string): Promise<void> {
+  try {
+    await mp(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) })
+  } catch {
+    // A referência do PUT escreve "canceled"; o GET devolve "cancelled". Tenta a outra grafia.
+    await mp(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status: 'canceled' }) })
+  }
+  const depois = await mp<Preapproval>(`/preapproval/${encodeURIComponent(id)}`)
+  if (depois.status !== 'cancelled' && (depois.status as string) !== 'canceled') {
+    throw new Error('Não foi possível fechar o link de pagamento anterior. Tente de novo em alguns minutos.')
+  }
+}
+
+/**
+ * O teste grátis é só na primeira vez: vale enquanto nenhuma assinatura da empresa chegou a ser autorizada
+ * (laura.assinaturas.teste_usado_em). A tela usa o mesmo campo, então nunca promete teste que não vai dar.
+ */
+export function temDireitoAoTeste(testeUsadoEm: string | null): boolean {
+  return !testeUsadoEm
+}
+
 export async function criarAssinatura(empresaId: string, email: string, voltarPara: string): Promise<string> {
   const sb = supabaseAdmin()
-  const { data: empresa } = await sb.from('empresas').select('nome').eq('id', empresaId).single()
+  const [{ data: empresa }, { data: atual }] = await Promise.all([
+    sb.from('empresas').select('nome').eq('id', empresaId).single<{ nome: string }>(),
+    sb
+      .from('assinaturas')
+      .select('mp_preapproval_id, teste_usado_em')
+      .eq('empresa_id', empresaId)
+      .maybeSingle<{ mp_preapproval_id: string | null; teste_usado_em: string | null }>(),
+  ])
+  if (!atual) throw new Error('Não encontramos a assinatura desta empresa. Fale com o suporte da IA Laura.')
   const adicionais = await contarTecnicosAdicionais(empresaId)
-  const valor = mensalidade(adicionais) / 100
+  const valorCentavos = mensalidade(adicionais)
+  const comTeste = temDireitoAoTeste(atual.teste_usado_em)
+
+  if (atual.mp_preapproval_id) {
+    // 404: assinatura que não existe nesta conta do Mercado Pago (ex.: criada com o token de teste). Segue como nova.
+    const anterior = await mp<Preapproval>(`/preapproval/${encodeURIComponent(atual.mp_preapproval_id)}`).catch((e) => {
+      if (e instanceof ErroMp && e.status === 404) return null
+      throw e
+    })
+    if (anterior) {
+      if (anterior.status === 'authorized') {
+        await sincronizar(anterior.id)
+        throw new Error('A assinatura já está ativa. Recarregue a página.')
+      }
+      const link = linkReaproveitavel(anterior, valorCentavos, comTeste)
+      if (link) return link
+      // Link aberto com outro valor/prazo, ou assinatura pausada: fecha antes de abrir outra, para nunca cobrar duas vezes.
+      if (anterior.status === 'pending' || anterior.status === 'paused') await fecharNoMp(anterior.id)
+    }
+  }
 
   const p = await mp<Preapproval>('/preapproval', {
     method: 'POST',
-    body: JSON.stringify({
-      reason: `IA Laura - ${empresa?.nome ?? 'assinatura'}`,
-      external_reference: empresaId,
-      payer_email: email,
-      back_url: voltarPara,
-      status: 'pending',
-      auto_recurring: { frequency: 1, frequency_type: 'months', transaction_amount: valor, currency_id: 'BRL' },
-    }),
+    body: JSON.stringify(
+      corpoAssinatura({ empresaId, empresaNome: empresa?.nome ?? '', email, voltarPara, valorCentavos, comTeste }),
+    ),
   })
-  await sb
+  const { data: gravada, error } = await sb
     .from('assinaturas')
     .update({ mp_preapproval_id: p.id, status: 'pendente', tecnicos_adicionais: adicionais, tecnicos_cobrados: adicionais })
     .eq('empresa_id', empresaId)
-  if (!p.init_point) throw new Error('Mercado Pago não devolveu o link de pagamento.')
+    .select('empresa_id')
+  if (error || !gravada?.length) {
+    await fecharNoMp(p.id).catch(() => null)
+    throw new Error(`Não foi possível guardar a assinatura${error ? `: ${error.message}` : ''}. Tente de novo.`)
+  }
+  if (comTeste) {
+    // Confere que o Mercado Pago aceitou adiar a primeira cobrança; se não, não deixa o cliente pagar na hora.
+    const conferida = await mp<Preapproval>(`/preapproval/${encodeURIComponent(p.id)}`)
+    if (!testeAplicado(conferida)) {
+      await fecharNoMp(p.id).catch(() => null)
+      console.error('mercadopago: teste grátis não aplicado', p.id, conferida.next_payment_date)
+      throw new Error('O Mercado Pago não aplicou os 7 dias grátis. Nada foi cobrado. Fale com o suporte da IA Laura.')
+    }
+  }
+  if (!p.init_point) throw new Error('O Mercado Pago não devolveu o link de pagamento. Tente de novo em alguns minutos.')
   return p.init_point
 }
 
@@ -85,14 +228,38 @@ export async function criarAssinatura(empresaId: string, email: string, voltarPa
 export async function sincronizar(preapprovalId: string): Promise<void> {
   const p = await mp<Preapproval>(`/preapproval/${encodeURIComponent(preapprovalId)}`)
   const sb = supabaseAdmin()
-  await sb
-    .from('assinaturas')
-    .update({
-      status: STATUS[p.status] ?? 'pendente',
-      proxima_cobranca: p.next_payment_date ? p.next_payment_date.slice(0, 10) : null,
-      conferido_em: new Date().toISOString(),
-    })
-    .eq('mp_preapproval_id', p.id)
+  const status = STATUS[p.status] ?? ((p.status as string) === 'canceled' ? 'cancelada' : 'pendente')
+  const dados: Record<string, unknown> = {
+    status,
+    proxima_cobranca: p.next_payment_date ? p.next_payment_date.slice(0, 10) : null,
+    cobrancas_pagas: Math.max(0, Number(p.summarized?.charged_quantity ?? 0) || 0),
+    conferido_em: new Date().toISOString(),
+  }
+  const { data } = await sb.from('assinaturas').update(dados).eq('mp_preapproval_id', p.id).select('empresa_id, teste_usado_em')
+  let linha = data?.[0] as { empresa_id: string; teste_usado_em: string | null } | undefined
+  if (!linha && p.external_reference) {
+    // Assinatura que não é a guardada (ex.: dois cliques ao mesmo tempo). Só adota se estiver valendo.
+    if (status !== 'ativa') return
+    const { data: guardada } = await sb
+      .from('assinaturas')
+      .select('mp_preapproval_id')
+      .eq('empresa_id', p.external_reference)
+      .maybeSingle<{ mp_preapproval_id: string | null }>()
+    // A guardada fica para trás: fecha para não cobrar duas vezes.
+    if (guardada?.mp_preapproval_id && guardada.mp_preapproval_id !== p.id) {
+      await fecharNoMp(guardada.mp_preapproval_id).catch((e) => console.error('mercadopago: não fechou a antiga', e))
+    }
+    const { data: adotada } = await sb
+      .from('assinaturas')
+      .update({ ...dados, mp_preapproval_id: p.id })
+      .eq('empresa_id', p.external_reference)
+      .select('empresa_id, teste_usado_em')
+    linha = adotada?.[0] as typeof linha
+  }
+  // Cartão já foi aceito alguma vez (ativa ou pagamento atrasado): o teste grátis está usado.
+  if (linha && (status === 'ativa' || status === 'inadimplente') && !linha.teste_usado_em) {
+    await sb.from('assinaturas').update({ teste_usado_em: new Date().toISOString() }).eq('empresa_id', linha.empresa_id)
+  }
 }
 
 /**

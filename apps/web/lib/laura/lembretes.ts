@@ -1,3 +1,4 @@
+import { empresaLiberada } from '@/lib/cobranca'
 import { reais, type Periodo } from '@ialaura/shared'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { enviarModelo } from '@/lib/whatsapp'
@@ -100,9 +101,11 @@ export async function enviarLembretesVencidos(
         sb.from('whatsapp_contas').select('phone_number_id, status').eq('empresa_id', empresaId).maybeSingle(),
         sb.from('empresas').select('nome, telefone').eq('id', empresaId).single(),
       ])
+      // Assinatura parada (com a cobrança ligada): a Laura não manda nada em nome da empresa.
+      const liberada = await empresaLiberada(empresaId)
       contas.set(
         empresaId,
-        conta && conta.status === 'ativa' && empresa
+        conta && conta.status === 'ativa' && empresa && liberada
           ? { phone_number_id: conta.phone_number_id, nome: empresa.nome, telefone: empresa.telefone }
           : null,
       )
@@ -156,7 +159,7 @@ export async function enviarLembretesVencidos(
 
     const conta = await contaDa(l.empresa_id)
     if (!conta) {
-      await cancelar('Empresa sem WhatsApp ativo.')
+      await cancelar('Empresa sem WhatsApp ativo ou com a assinatura parada.')
       continue
     }
 

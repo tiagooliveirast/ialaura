@@ -25,7 +25,7 @@ type Empresa = {
   valor_visita_centavos: number | null
   indicado_por: string | null
   indicacao_recompensada_em: string | null
-  assinaturas: { status: string; isenta: boolean; tecnicos_cobrados: number } | null
+  assinaturas: { status: string; isenta: boolean; tecnicos_cobrados: number; cobrancas_pagas: number } | null
 }
 
 type PorEmpresa = {
@@ -80,7 +80,7 @@ export default async function Admin({
     sb
       .from('empresas')
       .select(
-        'id, nome, slug, cidade, criado_em, telefone, conhecimento, valor_visita_centavos, indicado_por, indicacao_recompensada_em, assinaturas(status, isenta, tecnicos_cobrados)',
+        'id, nome, slug, cidade, criado_em, telefone, conhecimento, valor_visita_centavos, indicado_por, indicacao_recompensada_em, assinaturas(status, isenta, tecnicos_cobrados, cobrancas_pagas)',
       )
       .order('criado_em', { ascending: false }),
     sb.rpc('metricas', { p_inicio: inicio }),
@@ -158,7 +158,13 @@ export default async function Admin({
     .sort((a, b) => a.s.nota - b.s.nota)
 
   const aRecompensar = lista.filter(
-    (e) => e.indicado_por && !e.indicacao_recompensada_em && e.assinaturas?.status === 'ativa' && !e.assinaturas.isenta,
+    // Só depois da primeira cobrança paga: durante os 7 dias grátis a indicação ainda não vale.
+    (e) =>
+      e.indicado_por &&
+      !e.indicacao_recompensada_em &&
+      e.assinaturas?.status === 'ativa' &&
+      !e.assinaturas.isenta &&
+      e.assinaturas.cobrancas_pagas > 0,
   )
   const totalIndicadas = lista.filter((e) => e.indicado_por).length
 
