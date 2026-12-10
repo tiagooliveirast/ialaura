@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 import { dataCurta, hojeEm, reais, ROTULO_PERIODO } from '@ialaura/shared'
 import { proximosDias, vagasDisponiveis } from '@/lib/laura/agenda'
 import { lerConhecimento } from '@/lib/laura/conhecimento'
@@ -48,6 +49,7 @@ export default async function Site({
 }) {
   const { slug } = await params
   const { erro } = await searchParams
+  if (slug === SLUG_TESTE) notFound()
   const empresa = await buscar(slug)
   if (!empresa) notFound()
 

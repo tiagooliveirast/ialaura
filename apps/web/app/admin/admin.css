@@ -223,3 +223,7 @@
   padding: 6px 0;
   overflow-wrap: anywhere;
 }
+
+.teste-execucao .alertas li {
+  overflow-wrap: anywhere;
+}

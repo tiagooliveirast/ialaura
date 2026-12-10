@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { hojeEm, pedidoAgendamento } from '@ialaura/shared'
 import { comErro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 
 function opcional(v: FormDataEntryValue | null): string | undefined {
   const t = String(v ?? '').trim()
@@ -13,6 +14,7 @@ function opcional(v: FormDataEntryValue | null): string | undefined {
 /** Pedido de visita feito pelo cliente final no site público da empresa. Não exige login. */
 export async function pedirVisita(slug: string, form: FormData) {
   const volta = `/a/${slug}`
+  if (slug === SLUG_TESTE) redirect('/')
 
   // Campo-isca: gente não vê, robô preenche. Se veio preenchido, finge que deu certo.
   if (String(form.get('site') ?? '') !== '') redirect(`${volta}/pronto`)

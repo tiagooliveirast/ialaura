@@ -7,7 +7,12 @@ import { exigirAdmin } from '../acoes'
 
 export async function rodarTesteAgendamento() {
   await exigirAdmin()
-  const r = await testarAgendamento()
+  let ok = false
+  try {
+    ok = (await testarAgendamento()).ok
+  } catch (e) {
+    console.error('teste do agendamento:', e instanceof Error ? e.message : e)
+  }
   revalidatePath('/admin/teste')
-  redirect(`/admin/teste?resultado=${r.ok ? 'ok' : 'falhou'}`)
+  redirect(`/admin/teste?resultado=${ok ? 'ok' : 'falhou'}`)
 }

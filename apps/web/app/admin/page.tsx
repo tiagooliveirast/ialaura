@@ -5,7 +5,7 @@ import { inicioDoPeriodo, MOTIVOS_CREDITO, PERIODOS_ADMIN, totalLaura, type Fatu
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
 import { avaliarSaude } from '@/lib/saude'
-import { SLUG_TESTE } from '@/lib/laura/teste-agendamento'
+import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 import { alternarIsencao, exigirAdmin, marcarIndicacaoRecompensada } from './acoes'
 import { BlocosMetricas } from './Metricas'
 import './admin.css'

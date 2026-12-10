@@ -6,6 +6,7 @@ import { novaEmpresa, slugificar } from '@ialaura/shared'
 import { comErro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServidor } from '@/lib/supabase/server'
+import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 
 export async function criarEmpresa(form: FormData) {
   const lido = novaEmpresa.safeParse({
@@ -22,6 +23,7 @@ export async function criarEmpresa(form: FormData) {
 
   const slug = slugificar(d.nome)
   if (slug.length < 3) redirect(comErro('/comecar', 'O nome da empresa precisa ter pelo menos 3 letras ou números.'))
+  if (slug === SLUG_TESTE) redirect(comErro('/comecar', 'Esse nome é reservado. Escolha outro nome para a empresa.'))
 
   const sb = await supabaseServidor()
   const { data: novaId, error } = await sb.rpc('criar_empresa', {

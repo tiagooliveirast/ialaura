@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { ResultadoTeste } from '@/lib/laura/teste-agendamento'
-import { SLUG_TESTE } from '@/lib/laura/teste-agendamento'
+import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
+import { BotaoRodar } from './BotaoRodar'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { exigirAdmin } from '../acoes'
 import { rodarTesteAgendamento } from './acoes'
@@ -42,7 +43,7 @@ export default async function TesteAgendamento({ searchParams }: { searchParams:
       {resultado === 'ok' && <p className="aviso aviso-certo" role="status">Teste passou.</p>}
       {resultado === 'falhou' && <p className="aviso aviso-erro" role="alert">Teste falhou. Veja o passo com problema abaixo.</p>}
       <form action={rodarTesteAgendamento}>
-        <button className="botao">Rodar teste agora</button>
+        <BotaoRodar />
       </form>
 
       <section className="secao-admin">

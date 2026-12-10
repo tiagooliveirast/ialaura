@@ -3,6 +3,9 @@ import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agen
 import { atender, type EmpresaIA } from './atendente'
 import { lerConhecimento } from './conhecimento'
 import { hojeEm } from '@ialaura/shared'
+import { SLUG_TESTE } from './teste-constantes'
+
+const PRAZO_MS = 200_000 // para antes do limite de 300 s da Vercel, para a limpeza sempre rodar
 
 /**
  * Teste de ponta a ponta do agendamento, com a IA de verdade e o banco de verdade,
@@ -11,7 +14,7 @@ import { hojeEm } from '@ialaura/shared'
  * Nada é enviado pelo WhatsApp. No fim, apaga a conversa, o cliente e as visitas de teste.
  */
 
-export const SLUG_TESTE = 'teste-automatico-laura'
+export { SLUG_TESTE }
 
 type Sb = ReturnType<typeof supabaseAdmin>
 
@@ -33,13 +36,20 @@ async function garantirEmpresaTeste(sb: Sb): Promise<EmpresaIA> {
     pagamento: 'Pix, dinheiro ou cartão',
     sabado: true,
     domingo: false,
+    teste_automatico: true,
   }
   const { data: existente } = await sb
     .from('empresas')
     .select('id, nome, cidade, uf, fuso, valor_visita_centavos, conhecimento')
     .eq('slug', SLUG_TESTE)
     .maybeSingle<EmpresaIA>()
-  if (existente) return existente
+  if (existente) {
+    // Só usa se for mesmo a empresa de teste (marcada). Uma empresa real com esse nome nunca é tocada.
+    if ((existente.conhecimento as { teste_automatico?: boolean } | null)?.teste_automatico !== true) {
+      throw new Error(`Já existe uma empresa real com o endereço "${SLUG_TESTE}". O teste não roda nela.`)
+    }
+    return existente
+  }
 
   const { data: nova, error } = await sb
     .from('empresas')
@@ -79,12 +89,22 @@ async function visitasDoTeste(sb: Sb, empresaId: string, telefone: string) {
   return { clienteId: cliente.id, visitas: (data ?? []) as Array<{ id: string; data: string; periodo: string; status: string }> }
 }
 
+/** Apaga visitas, conversas e clientes da empresa de teste (só dela: o id vem de garantirEmpresaTeste). */
+async function limparEmpresaTeste(sb: Sb, empresaId: string) {
+  for (const tabela of ['atendimentos', 'conversas', 'clientes'] as const) {
+    const { error } = await sb.from(tabela).delete().eq('empresa_id', empresaId)
+    if (error) throw new Error(`Não foi possível limpar ${tabela} da empresa de teste: ${error.message}`)
+  }
+}
+
 export async function testarAgendamento(): Promise<ResultadoTeste> {
   const inicio = Date.now()
   const sb = supabaseAdmin()
   const passos: Passo[] = []
   const falas: ResultadoTeste['conversa'] = []
   const empresa = await garantirEmpresaTeste(sb)
+  // Sobra de alguma execução que caiu no meio: a empresa de teste não tem dado real, então limpa tudo dela.
+  await limparEmpresaTeste(sb, empresa.id)
   const telefone = `5500${String(Date.now()).slice(-9)}` // número que não existe no WhatsApp
   const { data: conversa, error: erroConversa } = await sb
     .from('conversas')
@@ -94,6 +114,7 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
   if (erroConversa || !conversa) throw new Error(`Não foi possível abrir a conversa de teste: ${erroConversa?.message}`)
 
   async function cliente(texto: string): Promise<string> {
+    if (Date.now() - inicio > PRAZO_MS) throw new Error('O teste passou do tempo (a IA demorou demais para responder).')
     falas.push({ autor: 'cliente', texto })
     await sb.from('mensagens').insert({
       empresa_id: empresa.id,
@@ -124,7 +145,11 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
     )
     const vagas: Vaga[] = await vagasDisponiveis(sb, empresa.id, dias)
     if (vagas.length < 2) throw new Error('A empresa de teste não tem vagas suficientes nos próximos dias.')
-    const [primeira, segunda] = [vagas[0]!, vagas[vagas.length > 2 ? 2 : 1]!]
+    // A primeira a partir de depois de amanhã: assim o lembrete da véspera (às 10h do dia anterior) ainda está no futuro.
+    const amanha = dias[0]!
+    const primeira = vagas.find((v) => v.data > amanha)
+    const segunda = vagas.find((v) => primeira && v.data > primeira.data)
+    if (!primeira || !segunda) throw new Error('A empresa de teste não tem vagas em dois dias diferentes depois de amanhã.')
 
     // 1. Primeiro contato: a Laura responde e oferece ajuda.
     const r1 = await cliente('Oi, boa tarde! Minha geladeira Brastemp parou de gelar. Vocês atendem aqui em Salvador?')
@@ -183,13 +208,12 @@ export async function testarAgendamento(): Promise<ResultadoTeste> {
   } catch (e) {
     passos.push({ nome: 'Execução', ok: false, detalhe: e instanceof Error ? e.message : String(e) })
   } finally {
-    // Limpeza: só o que este teste criou (conversa, cliente e visitas do número de teste).
-    const { clienteId } = await visitasDoTeste(sb, empresa.id, telefone)
-    if (clienteId) {
-      await sb.from('atendimentos').delete().eq('empresa_id', empresa.id).eq('cliente_id', clienteId)
+    try {
+      await limparEmpresaTeste(sb, empresa.id)
+      passos.push({ nome: 'Limpeza (apaga conversa, cliente e visitas de teste)', ok: true, detalhe: 'ok' })
+    } catch (e) {
+      passos.push({ nome: 'Limpeza (apaga conversa, cliente e visitas de teste)', ok: false, detalhe: e instanceof Error ? e.message : String(e) })
     }
-    await sb.from('conversas').delete().eq('id', conversa.id)
-    if (clienteId) await sb.from('clientes').delete().eq('id', clienteId)
   }
 
   const resultado: ResultadoTeste = {
