@@ -9,7 +9,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['packages/**/*.test.ts', 'apps/web/**/*.test.ts'],
+    include: ['packages/**/*.test.ts', 'apps/web/**/*.test.{ts,tsx}'],
     exclude: ['**/node_modules/**', '**/.next/**'],
   },
 })

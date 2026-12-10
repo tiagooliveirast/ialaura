@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { mensalidade, normalizarTelefone, reais, slugificar, telefone } from './index'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { hojeEm, mensalidade, normalizarTelefone, reais, slugificar, telefone } from './index'
 
 describe('normalizarTelefone', () => {
   it('aceita os formatos que o cliente digita', () => {
@@ -34,5 +34,15 @@ describe('slugificar', () => {
   it('tira acento, espaço e símbolo', () => {
     expect(slugificar('Sheik Manutenções')).toBe('sheik-manutencoes')
     expect(slugificar('  Assistência  Paládio!! ')).toBe('assistencia-paladio')
+  })
+})
+
+describe('hojeEm', () => {
+  afterEach(() => vi.useRealTimers())
+  it('usa o dia do fuso da empresa, não o do servidor', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-11T02:30:00Z')) // 23h30 do dia 10 na Bahia
+    expect(hojeEm('America/Bahia')).toBe('2026-12-10')
+    expect(hojeEm('UTC')).toBe('2026-12-11')
   })
 })

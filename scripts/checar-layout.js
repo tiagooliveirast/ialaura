@@ -1,18 +1,20 @@
 /**
- * Checador de layout: cole no console do navegador (ou rode pelo navegador automatizado) com a página aberta
- * na largura que quer testar. Devolve um texto com "LAYOUT OK" ou a lista do que estoura a tela.
+ * Checador de layout: rode com a página aberta na largura que quer testar (modo dispositivo do DevTools
+ * ou navegador automatizado redimensionado). Devolve "LAYOUT OK" ou a lista do que estoura a tela.
+ * O site bloqueia ser aberto dentro de quadro (X-Frame-Options), por isso não há atalho com iframe.
  *
  * Confere:
- *  - a página não rola para o lado (largura do documento maior que a tela);
- *  - nenhum elemento visível passa da borda direita ou esquerda da tela;
- *  - nenhum texto passa da caixa onde está (botão, etiqueta, célula), a não ser dentro de área que rola de propósito.
+ *  - a página não rola para o lado;
+ *  - nenhum elemento visível passa da borda da tela (inclusive barras fixas);
+ *  - nenhum texto passa da caixa onde está, na largura ou na altura (quando a altura é fixa).
+ * Ignora o que está escondido de propósito: invisível, transparente, fora da tela por transform,
+ * dentro de área que rola de propósito ou cortada de propósito (overflow hidden/clip no pai).
  *
- * Larguras usadas no projeto: 360 (Android pequeno), 440 (iPhone 17 Pro Max), 768 (tablet), 1280 (web).
+ * Larguras do projeto: 360 (Android pequeno), 440 (iPhone 17 Pro Max), 768 (tablet), 1280 (web).
  */
 function checarLayout(win = window) {
   const document = win.document
-  const getComputedStyle = win.getComputedStyle.bind(win)
-  const location = win.location
+  const estilo = (el) => win.getComputedStyle(el)
   const largura = document.documentElement.clientWidth
   const problemas = []
   const nome = (el) => {
@@ -21,59 +23,55 @@ function checarLayout(win = window) {
     const txt = (el.innerText || el.value || '').trim().replace(/\s+/g, ' ').slice(0, 40)
     return `${el.tagName.toLowerCase()}${id}${cls}${txt ? ` "${txt}"` : ''}`
   }
-  const rolaDePropósito = (el) => {
-    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      const s = getComputedStyle(p)
-      if (/(auto|scroll)/.test(s.overflowX) && p.scrollWidth > p.clientWidth) return true
+  const escondido = (el) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const s = estilo(p)
+      if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return true
+      if (s.transform !== 'none' && p !== el) {
+        const r = p.getBoundingClientRect()
+        if (r.right <= 0 || r.left >= largura) return true
+      }
     }
     return false
   }
+  const recortadoDePropósito = (el) => {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const s = estilo(p)
+      if (/(auto|scroll|hidden|clip)/.test(s.overflowX)) return true
+    }
+    return false
+  }
+  const temTextoProprio = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+
   if (document.documentElement.scrollWidth > largura + 1) {
     problemas.push(`a página rola para o lado: ${document.documentElement.scrollWidth}px de conteúdo em ${largura}px de tela`)
   }
   for (const el of document.body.querySelectorAll('*')) {
-    const s = getComputedStyle(el)
-    if (s.display === 'none' || s.visibility === 'hidden' || s.position === 'fixed') continue
+    if (/^(svg|path|g|circle|rect|line|polyline|polygon|defs|use|script|style|noscript|br)$/i.test(el.tagName)) continue
     const r = el.getBoundingClientRect()
-    if (r.width === 0 || r.height === 0) continue
-    if (rolaDePropósito(el)) continue
-    if (r.right > largura + 1 || r.left < -1) {
+    if (r.width === 0 && r.height === 0) continue
+    if (r.right <= 0 || r.left >= largura) continue // inteiro fora da tela (menu fechado etc.): o usuário não vê
+    if (escondido(el)) continue
+    const s = estilo(el)
+    if ((r.right > largura + 1 || r.left < -1) && !recortadoDePropósito(el)) {
       problemas.push(`passa da tela (${Math.round(r.left)}→${Math.round(r.right)}px): ${nome(el)}`)
-    } else if (
-      el.children.length === 0 &&
-      !/^(INPUT|TEXTAREA|SELECT|svg|path|IMG|VIDEO|CANVAS)$/i.test(el.tagName) &&
-      s.overflowX === 'visible' &&
-      el.scrollWidth > el.clientWidth + 1 &&
-      el.clientWidth > 0
-    ) {
-      problemas.push(`texto estoura a caixa: ${nome(el)}`)
+      continue
+    }
+    if (!temTextoProprio(el) || /^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(el.tagName)) continue
+    if (s.display === 'inline') continue // inline não tem caixa própria; quem estoura é o pai, checado abaixo
+    const cortaDePropósito = s.textOverflow === 'ellipsis' || /(auto|scroll)/.test(s.overflowX)
+    if (!cortaDePropósito && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+      problemas.push(`texto estoura a caixa na largura: ${nome(el)}`)
+    }
+    const alturaFixa = s.height !== 'auto' && !/(auto|scroll)/.test(s.overflowY)
+    if (alturaFixa && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 2 && s.webkitLineClamp === 'none') {
+      problemas.push(`texto estoura a caixa na altura: ${nome(el)}`)
     }
   }
   const unicos = [...new Set(problemas)]
   return unicos.length === 0
-    ? `LAYOUT OK em ${largura}px (${location.pathname})`
-    : `LAYOUT COM PROBLEMA em ${largura}px (${location.pathname}):\n- ` + unicos.slice(0, 30).join('\n- ')
-}
-
-/**
- * Abre cada caminho (do mesmo site) num quadro com a largura pedida e roda o checador dentro dele.
- * Assim dá para testar 360px num computador sem mexer no tamanho da janela.
- * Ex.: await checarLarguras(['/painel', '/painel/laura'])
- */
-async function checarLarguras(caminhos = [location.pathname], larguras = [360, 440, 768, 1280]) {
-  const saida = []
-  for (const caminho of caminhos) {
-    for (const w of larguras) {
-      const f = document.createElement('iframe')
-      f.style.cssText = `position:fixed;left:-99999px;top:0;width:${w}px;height:900px;border:0`
-      document.body.appendChild(f)
-      await new Promise((ok) => { f.onload = ok; f.src = caminho })
-      await new Promise((ok) => setTimeout(ok, 800))
-      saida.push(checarLayout(f.contentWindow))
-      f.remove()
-    }
-  }
-  return saida.join('\n')
+    ? `LAYOUT OK em ${largura}px (${win.location.pathname})`
+    : `LAYOUT COM PROBLEMA em ${largura}px (${win.location.pathname}):\n- ` + unicos.slice(0, 30).join('\n- ')
 }
 
 checarLayout()
