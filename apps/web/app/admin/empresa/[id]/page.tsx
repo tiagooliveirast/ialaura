@@ -6,6 +6,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { essenciaisQueFaltam, lerConhecimento } from '@/lib/laura/conhecimento'
 import { situacaoModelos, type SituacaoModelo } from '@/lib/laura/modelos'
 import { numeroDoWhatsapp } from '@/lib/whatsapp'
+import { contaDaPlataforma, telefoneLegivel } from '@/lib/laura/avisos-plataforma'
+import { PassoAPasso } from './PassoAPasso'
 import { exigirAdmin } from '../../acoes'
 import { ligarWhatsappAdmin, recadastrarModelosAdmin } from '../../whatsapp'
 import { BlocosMetricas } from '../../Metricas'
@@ -39,15 +41,16 @@ export default async function EmpresaAdmin({
       .maybeSingle<{ phone_number_id: string; waba_id: string; status: string }>(),
     sb
       .from('auditoria')
-      .select('criado_em')
+      .select('criado_em, dados')
       .eq('empresa_id', id)
       .eq('acao', 'whatsapp_pedido')
       .order('criado_em', { ascending: false })
       .limit(1)
-      .maybeSingle<{ criado_em: string }>(),
+      .maybeSingle<{ criado_em: string; dados: { telefone?: string } | null }>(),
     sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', id).eq('ativo', true),
     sb.from('areas_atendimento').select('id', { count: 'exact', head: true }).eq('empresa_id', id),
   ])
+  const plataforma = conta ? null : await contaDaPlataforma()
   let numero: string | null = null
   let modelos: SituacaoModelo[] | null = null
   let erroModelos: string | null = null
@@ -114,10 +117,19 @@ export default async function EmpresaAdmin({
             <span className="numero">{conta.waba_id}</span> · {conta.status === 'ativa' ? 'respondendo' : 'pausada pelo dono'}
           </p>
         ) : pedido ? (
-          <p className="aviso">O dono pediu para conectar em {new Date(pedido.criado_em).toLocaleString('pt-BR')}.</p>
+          <p className="aviso">
+            O dono pediu para conectar
+            {pedido.dados?.telefone ? (
+              <>
+                {' '}o número <strong className="numero">{telefoneLegivel(pedido.dados.telefone)}</strong>
+              </>
+            ) : null}{' '}
+            em {new Date(pedido.criado_em).toLocaleString('pt-BR')}.
+          </p>
         ) : (
           <p className="fraco">Sem número ligado e sem pedido.</p>
         )}
+        {!conta && <PassoAPasso telefone={pedido?.dados?.telefone ?? null} waba={plataforma?.waba_id ?? null} />}
         {conta && (
           <>
             <h3>Modelos na Meta</h3>
@@ -138,7 +150,7 @@ export default async function EmpresaAdmin({
             </form>
           </>
         )}
-        <details className="detalhe">
+        <details className="detalhe" open={!conta && !!pedido}>
           <summary>{conta ? 'Trocar o número' : 'Ligar um número'}</summary>
           <form className="formulario" action={ligarWhatsappAdmin}>
             <input type="hidden" name="empresa" value={id} />
@@ -148,7 +160,7 @@ export default async function EmpresaAdmin({
             </label>
             <label className="campo">
               <span>ID da conta do WhatsApp Business</span>
-              <input name="waba_id" inputMode="numeric" required defaultValue={conta?.waba_id ?? ''} />
+              <input name="waba_id" inputMode="numeric" required defaultValue={conta?.waba_id ?? plataforma?.waba_id ?? ''} />
             </label>
             <button className="botao">Ligar este número</button>
           </form>
