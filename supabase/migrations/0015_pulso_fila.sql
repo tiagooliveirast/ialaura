@@ -2,6 +2,10 @@
 -- há mensagem parada. Sem isso, uma resposta que falhou só era tentada de novo quando o cliente
 -- mandasse outra mensagem (a Vercel grátis só roda rotina uma vez por dia).
 
+-- Já ligadas em produção; repetido aqui para o arquivo funcionar sozinho em um banco novo.
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
 create table if not exists laura.plataforma_config (
   chave text primary key,
   valor text not null,
@@ -27,7 +31,7 @@ begin
   -- Só chama se houver mensagem esperando há mais de 1 minuto (o webhook já tenta na hora).
   if not exists (
     select 1 from laura.webhook_eventos
-     where processado_em is null and tentativas < 5
+     where provedor = 'whatsapp' and processado_em is null and tentativas < 5
        and recebido_em < now() - interval '1 minute'
        and (bloqueado_ate is null or bloqueado_ate < now())
   ) then
@@ -35,6 +39,9 @@ begin
   end if;
   select valor into v_token from laura.plataforma_config where chave = 'pulso_token';
   select valor into v_site from laura.plataforma_config where chave = 'site_url';
+  if v_token is null or v_site is null then
+    return;
+  end if;
   perform net.http_post(
     url := v_site || '/api/cron/processar',
     headers := jsonb_build_object('x-pulso', v_token, 'content-type', 'application/json'),
@@ -48,3 +55,7 @@ revoke execute on function laura.pulso_fila() from public, anon, authenticated;
 -- Agenda (idempotente: refaz se já existir).
 select cron.unschedule(jobid) from cron.job where jobname = 'laura-fila';
 select cron.schedule('laura-fila', '*/5 * * * *', 'select laura.pulso_fila()');
+
+-- Manutenção:
+--   trocar o endereço (domínio próprio):  update laura.plataforma_config set valor = 'https://novo' where chave = 'site_url';
+--   trocar o token:  update laura.plataforma_config set valor = encode(extensions.gen_random_bytes(32), 'hex') where chave = 'pulso_token';

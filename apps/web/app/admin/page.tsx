@@ -84,6 +84,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb
       .from('webhook_eventos')
       .select('id', { count: 'exact', head: true })
+      .eq('provedor', 'whatsapp')
+      .lt('tentativas', 5)
       .is('processado_em', null)
       .lt('recebido_em', new Date(Date.now() - 10 * 60_000).toISOString()),
   ])

@@ -6,7 +6,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
  * banco (laura.plataforma_config). Assim não é preciso copiar segredo para lugar nenhum.
  */
 export async function pulsoValido(recebido: string | null): Promise<boolean> {
-  if (!recebido) return false
+  if (!recebido || !/^[0-9a-f]{64}$/.test(recebido)) return false
   const { data } = await supabaseAdmin()
     .from('plataforma_config')
     .select('valor')

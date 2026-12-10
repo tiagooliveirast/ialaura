@@ -22,6 +22,12 @@ declare
 begin
   -- 0. Permissões gerais: anônimo não entra no schema; só as funções da lista estão liberadas.
   if has_schema_privilege('anon', 'laura', 'usage') then falhas := falhas || 'anônimo tem acesso ao schema laura'::text; end if;
+  -- Tabelas só do servidor (sem empresa_id): o navegador não pode ler.
+  foreach t in array array['plataforma_config', 'admins_plataforma'] loop
+    if to_regclass('laura.' || t) is not null and has_table_privilege('authenticated', 'laura.' || t, 'select') then
+      falhas := falhas || format('navegador consegue ler laura.%s', t);
+    end if;
+  end loop;
   for t in select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' from pg_proc p
            join pg_namespace s on s.oid = p.pronamespace
            where s.nspname = 'laura' and has_function_privilege('authenticated', p.oid, 'execute') loop

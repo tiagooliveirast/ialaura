@@ -13,7 +13,7 @@ async function processar(req: Request) {
   const autorizado =
     segredoCronValido(req.headers.get('authorization')) || (await pulsoValido(req.headers.get('x-pulso')))
   if (!autorizado) return new Response('Não autorizado', { status: 401 })
-  const r = await processarPendentes(20)
+  const r = await processarPendentes()
   return Response.json(r)
 }
 
