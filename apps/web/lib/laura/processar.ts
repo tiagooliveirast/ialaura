@@ -3,10 +3,12 @@ import { enviarImagem, enviarTexto } from '@/lib/whatsapp'
 import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
+import { eMensagemDaMeta } from './filtros'
 
 type Evento = {
   id: number
   evento_id: string
+  tentativas: number
   payload: {
     phone_number_id: string | null
     contatos?: Array<{ wa_id?: string; profile?: { name?: string } }>
@@ -39,15 +41,32 @@ function textoDa(m: Evento['payload']['mensagem']): string | null {
   )
 }
 
-/** Processa um lote da fila. Pode ser chamado em paralelo: cada evento é reservado por um só. */
-export async function processarPendentes(limite = 10): Promise<{ processados: number; erros: number }> {
+/**
+ * Processa um lote da fila. Pode ser chamado em paralelo: cada evento é reservado por um só.
+ * Para antes do limite de tempo da Vercel (60 s) e devolve à fila o que não deu tempo de tentar,
+ * sem gastar tentativa; assim nenhum cliente fica sem resposta por causa de um lote grande.
+ */
+export async function processarPendentes(
+  limite = 5,
+  orcamentoMs = 40_000,
+): Promise<{ processados: number; erros: number; devolvidos: number }> {
+  const inicio = Date.now()
   const sb = supabaseAdmin()
   const { data: eventos, error } = await sb.rpc('reivindicar_eventos', { p_limite: limite })
   if (error) throw new Error(`Não foi possível ler a fila: ${error.message}`)
 
   let processados = 0
   let erros = 0
+  let devolvidos = 0
   for (const ev of (eventos ?? []) as Evento[]) {
+    if (Date.now() - inicio > orcamentoMs) {
+      await sb
+        .from('webhook_eventos')
+        .update({ bloqueado_ate: null, tentativas: Math.max(0, ev.tentativas - 1) })
+        .eq('id', ev.id)
+      devolvidos++
+      continue
+    }
     try {
       await processarEvento(ev)
       // O erro de uma tentativa anterior fica registrado, para dar para investigar depois.
@@ -60,7 +79,7 @@ export async function processarPendentes(limite = 10): Promise<{ processados: nu
       await sb.from('webhook_eventos').update({ erro: msg.slice(0, 500) }).eq('id', ev.id)
     }
   }
-  return { processados, erros }
+  return { processados, erros, devolvidos }
 }
 
 const ESPERA_MS = Number(process.env.LAURA_ESPERA_MS ?? '6000')
@@ -83,6 +102,12 @@ async function processarEvento(ev: Evento) {
   const sb = supabaseAdmin()
   const { phone_number_id, mensagem, contatos } = ev.payload
   if (!phone_number_id || !mensagem?.from) return
+  // Aviso automático da Meta no número da empresa: não é cliente, não abre conversa nem responde.
+  if (eMensagemDaMeta(mensagem.from, contatos)) {
+    console.info('laura: aviso automático da Meta ignorado', ev.id, mensagem.from)
+    await supabaseAdmin().from('webhook_eventos').update({ erro: 'ignorado: aviso automático da Meta' }).eq('id', ev.id)
+    return
+  }
 
   const { data: conta } = await sb
     .from('whatsapp_contas')
