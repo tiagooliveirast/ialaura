@@ -142,3 +142,22 @@ export function completude(c: Conhecimento, temValorVisita: boolean, temServicos
   ]
   return Math.round((100 * itens.filter(Boolean).length) / itens.length)
 }
+
+/**
+ * O mínimo para a Laura marcar visita sem ficar passando tudo para a equipe:
+ * o que a empresa faz, onde atende, quando atende e quanto custa a visita (ou como funciona o orçamento).
+ * Devolve o que falta, em palavras do dono. Lista vazia = pode atender sozinha.
+ */
+export function essenciaisQueFaltam(
+  c: Conhecimento,
+  temValorVisita: boolean,
+  temServicos: boolean,
+  temAreas: boolean,
+): string[] {
+  const faltam: string[] = []
+  if (!temServicos) faltam.push('serviços que a empresa faz')
+  if (!temAreas) faltam.push('bairros e cidades atendidos')
+  if (!c.horario) faltam.push('horário de atendimento')
+  if (!temValorVisita && !c.orcamento) faltam.push('valor da visita (ou como funciona o orçamento)')
+  return faltam
+}

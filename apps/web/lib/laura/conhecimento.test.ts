@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { completude, lerConhecimento } from './conhecimento'
+import { completude, essenciaisQueFaltam, lerConhecimento } from './conhecimento'
 
 describe('lerConhecimento', () => {
   it('banco vazio vira padrões seguros', () => {
@@ -23,5 +23,23 @@ describe('completude', () => {
       prazo: 'x', cancelamento: 'x', faq: [1, 2, 3].map((i) => ({ pergunta: `p${i}`, resposta: `r${i}` })),
     })
     expect(completude(cheio, true, true, true)).toBe(100)
+  })
+})
+
+describe('essenciaisQueFaltam', () => {
+  it('lista o que falta para a Laura atender sozinha', () => {
+    expect(essenciaisQueFaltam(lerConhecimento({}), false, false, false)).toEqual([
+      'serviços que a empresa faz',
+      'bairros e cidades atendidos',
+      'horário de atendimento',
+      'valor da visita (ou como funciona o orçamento)',
+    ])
+  })
+  it('valor da visita (inclusive grátis, 0) conta como informado', () => {
+    expect(essenciaisQueFaltam(lerConhecimento({ horario: '8h às 18h' }), true, true, true)).toEqual([])
+  })
+  it('regra de orçamento vale no lugar do valor da visita', () => {
+    const c = lerConhecimento({ horario: '8h às 18h', orcamento: 'Visita grátis, orçamento na hora' })
+    expect(essenciaisQueFaltam(c, false, true, true)).toEqual([])
   })
 })

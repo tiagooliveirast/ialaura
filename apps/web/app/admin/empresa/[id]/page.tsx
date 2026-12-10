@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { inicioDoPeriodo, PERIODOS_ADMIN, type Metricas } from '@/lib/metricas'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { essenciaisQueFaltam, lerConhecimento } from '@/lib/laura/conhecimento'
 import { situacaoModelos, type SituacaoModelo } from '@/lib/laura/modelos'
 import { numeroDoWhatsapp } from '@/lib/whatsapp'
 import { exigirAdmin } from '../../acoes'
@@ -27,9 +28,9 @@ export default async function EmpresaAdmin({
   const { inicio, dias, chave } = inicioDoPeriodo(periodo)
   const sb = supabaseAdmin()
 
-  const { data: empresa } = await sb.from('empresas').select('id, nome, cidade, uf, slug, criado_em').eq('id', id).maybeSingle()
+  const { data: empresa } = await sb.from('empresas').select('id, nome, cidade, uf, slug, criado_em, valor_visita_centavos, conhecimento').eq('id', id).maybeSingle()
   if (!empresa) notFound()
-  const [{ data: m }, { data: conta }, { data: pedido }] = await Promise.all([
+  const [{ data: m }, { data: conta }, { data: pedido }, { count: nServicos }, { count: nAreas }] = await Promise.all([
     sb.rpc('metricas', { p_inicio: inicio, p_empresa: id }),
     sb
       .from('whatsapp_contas')
@@ -44,6 +45,8 @@ export default async function EmpresaAdmin({
       .order('criado_em', { ascending: false })
       .limit(1)
       .maybeSingle<{ criado_em: string }>(),
+    sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', id).eq('ativo', true),
+    sb.from('areas_atendimento').select('id', { count: 'exact', head: true }).eq('empresa_id', id),
   ])
   let numero: string | null = null
   let modelos: SituacaoModelo[] | null = null
@@ -83,6 +86,25 @@ export default async function EmpresaAdmin({
       {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
       {salvo === 'whatsapp' && <p className="aviso aviso-certo" role="status">Número ligado. Os modelos de mensagem estão sendo enviados para a Meta.</p>}
       {salvo === 'modelos' && <p className="aviso aviso-certo" role="status">Modelos enviados para a Meta.</p>}
+
+      <section className="secao-admin">
+        <h2>Treinamento</h2>
+        {(() => {
+          const faltam = empresa
+            ? essenciaisQueFaltam(
+                lerConhecimento(empresa.conhecimento),
+                empresa.valor_visita_centavos != null,
+                (nServicos ?? 0) > 0,
+                (nAreas ?? 0) > 0,
+              )
+            : []
+          return faltam.length ? (
+            <p className="aviso">A Laura ainda não sabe: {faltam.join(', ')}.</p>
+          ) : (
+            <p className="fraco">O essencial está preenchido.</p>
+          )
+        })()}
+      </section>
 
       <section className="secao-admin">
         <h2>WhatsApp</h2>

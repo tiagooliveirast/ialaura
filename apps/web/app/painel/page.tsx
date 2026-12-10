@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { dataCurta, hojeEm, reais, ROTULO_PERIODO, ROTULO_STATUS, type Periodo, type StatusAtendimento } from '@ialaura/shared'
 import { proximosDias } from '@/lib/laura/agenda'
-import { completude, lerConhecimento } from '@/lib/laura/conhecimento'
+import { completude, essenciaisQueFaltam, lerConhecimento } from '@/lib/laura/conhecimento'
 import { MOTIVOS_CREDITO, pct, tempoResposta, totalLaura, type FaturamentoLaura, type Metricas } from '@/lib/metricas'
 import { exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -56,7 +56,7 @@ export default async function Inicio() {
     sb.from('atendimentos').select('id', { count: 'exact', head: true }).lt('data', hoje).in('status', ABERTOS),
     sb.from('empresas').select('valor_visita_centavos, conhecimento, slug, telefone').eq('id', empresa.id).single(),
     admin.from('whatsapp_contas').select('status').eq('empresa_id', empresa.id).maybeSingle(),
-    sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id),
+    sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('areas_atendimento').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id),
     sb.from('membros').select('id, nome, atende').eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('assinaturas').select('status, isenta').eq('empresa_id', empresa.id).maybeSingle(),
@@ -87,6 +87,7 @@ export default async function Inicio() {
   const c = lerConhecimento(dados.data?.conhecimento)
   const nomeIA = c.nome_assistente || 'Laura'
   const treino = completude(c, dados.data?.valor_visita_centavos != null, (servicos.count ?? 0) > 0, (areas.count ?? 0) > 0)
+  const essenciais = essenciaisQueFaltam(c, dados.data?.valor_visita_centavos != null, (servicos.count ?? 0) > 0, (areas.count ?? 0) > 0)
   const whatsLigado = conta.data?.status === 'ativa'
   const pessoas = equipe.data ?? []
   const emCampo = pessoas.filter((p) => p.atende)
@@ -97,7 +98,12 @@ export default async function Inicio() {
   const semConfirmarHoje = deHoje.filter((v) => v.status === 'agendado').length
 
   const passos = [
-    { feito: treino >= 60, titulo: `Treinar a ${nomeIA}`, detalhe: treino < 30 ? '9 perguntas rápidas' : `${treino}% preenchido`, link: treino < 30 ? '/painel/laura/comecar' : '/painel/laura' },
+    {
+      feito: essenciais.length === 0,
+      titulo: `Treinar a ${nomeIA}`,
+      detalhe: treino < 30 ? '9 perguntas rápidas' : essenciais.length ? `Falta: ${essenciais.join(', ')}` : `${treino}% preenchido`,
+      link: treino < 30 ? '/painel/laura/comecar' : '/painel/laura',
+    },
     { feito: whatsLigado, titulo: 'Ligar o WhatsApp da empresa', detalhe: whatsLigado ? 'Ligado' : 'Em Configurações', link: '/painel/configuracoes' },
     { feito: emCampo.length > 0, titulo: 'Dizer quem vai a campo', detalhe: `${emCampo.length} em campo`, link: '/painel/equipe' },
     { feito: !!pago, titulo: 'Assinatura', detalhe: pago ? 'Ativa' : 'Pendente', link: '/painel/assinatura' },
