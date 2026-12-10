@@ -11,7 +11,7 @@ export async function Avisos({ erro: erroDaAcao, salvo }: { erro?: string; salvo
     try {
       status = (await situacaoModelos(conta.waba_id, LISTA_PLATAFORMA))[0]?.status ?? null
     } catch (e) {
-      erro = e instanceof Error ? e.message : 'Não foi possível consultar a Meta.'
+      erro = `${e instanceof Error ? e.message : 'Não foi possível consultar a Meta.'} Confira o token da Meta na Vercel e recarregue a página.`
     }
   }
   const aprovado = status === 'APPROVED'
@@ -23,7 +23,7 @@ export async function Avisos({ erro: erroDaAcao, salvo }: { erro?: string; salvo
       {salvo && <p className="aviso aviso-certo" role="status">{salvo}</p>}
       <p className="fraco">Quando um cliente pede para conectar o WhatsApp, a plataforma manda um aviso para este número.</p>
       {!conta ? (
-        <p className="aviso">A sua empresa precisa ter um WhatsApp ligado: é dele que o aviso sai.</p>
+        <p className="aviso">A sua empresa precisa ter um WhatsApp ligado (em /admin/empresa) para o aviso sair dele.</p>
       ) : erro ? (
         <p className="aviso aviso-erro">{erro}</p>
       ) : (
@@ -31,6 +31,9 @@ export async function Avisos({ erro: erroDaAcao, salvo }: { erro?: string; salvo
           <p>
             Modelo do aviso na Meta: <span className="numero">{status ?? 'não cadastrado'}</span>
           </p>
+          {status === 'REJECTED' && (
+            <p className="aviso">A Meta recusou o modelo. Veja o motivo no Gerenciador do WhatsApp, em Modelos de mensagem.</p>
+          )}
           {status === 'não cadastrado' && (
             <form action={cadastrarModeloAviso}>
               <button className="botao botao-claro">Cadastrar o modelo</button>

@@ -77,27 +77,32 @@ export async function pedirConexaoWhatsapp(form: FormData) {
     .eq('empresa_id', membro.empresa_id)
     .eq('acao', 'whatsapp_pedido')
     .gte('criado_em', new Date(Date.now() - 86_400_000).toISOString())
+    .order('criado_em', { ascending: false })
     .limit(1)
-  // Um pedido por dia: clicar de novo não manda outro aviso para a equipe.
-  if (!ja?.length) {
+  const anterior = ja?.[0]
+  if (anterior) {
+    // Pedido de menos de um dia: só corrige o número, sem mandar outro aviso para a equipe.
+    const { error } = await sb.from('auditoria').update({ dados: { telefone: numero } }).eq('id', anterior.id)
+    if (error) redirect(comErro(VOLTA, `Não foi possível corrigir o número: ${error.message}. Tente de novo.`))
+  } else {
     const { error } = await sb
       .from('auditoria')
       .insert({ empresa_id: membro.empresa_id, autor_id: user.id, acao: 'whatsapp_pedido', dados: { telefone: numero } })
     if (error) redirect(comErro(VOLTA, `Não foi possível registrar o pedido: ${error.message}. Tente de novo.`))
     const { data: empresa } = await sb.from('empresas').select('nome').eq('id', membro.empresa_id).single<{ nome: string }>()
     const empresaNome = empresa?.nome ?? ''
+    const empresaId = membro.empresa_id
     after(async () => {
       const r = await avisarPedidoConexao(empresaNome, numero)
-      await supabaseAdmin()
-        .from('auditoria')
-        .insert({ empresa_id: membro.empresa_id, acao: 'aviso_pedido_conexao', dados: r })
+      // Fica fora da empresa (empresa_id nulo): o dono não precisa ler erro interno da plataforma.
+      await supabaseAdmin().from('auditoria').insert({ empresa_id: null, alvo: empresaId, acao: 'aviso_pedido_conexao', dados: r })
     })
   }
   revalidatePath(VOLTA)
   redirect(`${VOLTA}?salvo=pedido`)
 }
 
-/** Desliga a Laura do número da empresa. O WhatsApp do celular continua funcionando normalmente. */
+/** Desliga a Laura do número da empresa. O número continua da empresa; só a Laura para de responder. */
 export async function desconectarWhatsapp() {
   const { membro, user } = await exigirMembro()
   if (membro.papel !== 'dono') redirect(comErro(VOLTA, 'Só o dono da empresa pode desconectar o WhatsApp.'))

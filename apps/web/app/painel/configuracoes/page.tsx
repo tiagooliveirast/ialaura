@@ -44,7 +44,7 @@ export default async function Configuracoes({
 
   const c = lerConhecimento(empresa?.conhecimento)
   const numero = conta ? await numeroDoWhatsapp(conta.phone_number_id) : null
-  const { data: pedido } = conta
+  const { data: pedidoMaisRecente } = conta
     ? { data: null }
     : await supabaseAdmin()
         .from('auditoria')
@@ -54,6 +54,28 @@ export default async function Configuracoes({
         .order('criado_em', { ascending: false })
         .limit(1)
         .maybeSingle<{ criado_em: string; dados: { telefone?: string } | null }>()
+  // Depois de desconectar, o pedido antigo não vale mais: o dono pode pedir de novo.
+  const { data: desconexao } = pedidoMaisRecente
+    ? await supabaseAdmin()
+        .from('auditoria')
+        .select('criado_em')
+        .eq('empresa_id', membro.empresa_id)
+        .eq('acao', 'whatsapp_desconectado')
+        .gt('criado_em', pedidoMaisRecente.criado_em)
+        .limit(1)
+        .maybeSingle<{ criado_em: string }>()
+    : { data: null }
+  const pedido = desconexao ? null : pedidoMaisRecente
+  const formularioPedido = (rotulo: string, valor: string) => (
+    <form className="formulario" action={pedirConexaoWhatsapp}>
+      <label className="campo">
+        <span>Número do WhatsApp que a Laura vai atender</span>
+        <input name="telefone" type="tel" inputMode="tel" autoComplete="tel" required defaultValue={valor} />
+        <small>Com DDD, por exemplo 71 99999-0000.</small>
+      </label>
+      <button className="botao">{rotulo}</button>
+    </form>
+  )
 
   return (
     <div className="estreito sem-topo largura-media">
@@ -162,7 +184,7 @@ export default async function Configuracoes({
             <details className="detalhe">
               <summary>Desconectar o WhatsApp</summary>
               <p className="fraco">
-                A Laura para de responder nesse número. O WhatsApp do seu celular continua funcionando normalmente.
+                A Laura para de responder nesse número e as mensagens dos clientes ficam sem resposta automática.
               </p>
               <form action={desconectarWhatsapp}>
                 <button className="botao botao-claro">Sim, desconectar</button>
@@ -170,24 +192,23 @@ export default async function Configuracoes({
             </details>
           </>
         ) : pedido ? (
-          <p className="apoio">
-            Pedido recebido em {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}
-            {pedido.dados?.telefone ? ` para o número ${telefoneLegivel(pedido.dados.telefone)}` : ''}. Nossa equipe fala com
-            você para conectar e avisa quando a Laura começar a responder.
-          </p>
+          <>
+            <p className="apoio">
+              Pedido recebido em {new Date(pedido.criado_em).toLocaleDateString('pt-BR')}
+              {pedido.dados?.telefone ? ` para o número ${telefoneLegivel(pedido.dados.telefone)}` : ''}. Nossa equipe fala
+              com você para conectar e avisa quando a Laura começar a responder.
+            </p>
+            <details className="detalhe">
+              <summary>Corrigir o número</summary>
+              {formularioPedido('Salvar o número', pedido.dados?.telefone ? telefoneLegivel(pedido.dados.telefone) : '')}
+            </details>
+          </>
         ) : (
           <>
             <p className="apoio">
               Conecte o WhatsApp da empresa para a Laura atender seus clientes. Nossa equipe fala com você antes de ligar.
             </p>
-            <form className="formulario" action={pedirConexaoWhatsapp}>
-              <label className="campo">
-                <span>Número do WhatsApp que a Laura vai atender</span>
-                <input name="telefone" type="tel" inputMode="tel" autoComplete="tel" required defaultValue={empresa?.telefone ?? ''} />
-                <small>Com DDD, por exemplo 71 99999-0000.</small>
-              </label>
-              <button className="botao">Conectar WhatsApp</button>
-            </form>
+            {formularioPedido('Conectar WhatsApp', empresa?.telefone ? telefoneLegivel(empresa.telefone) : '')}
           </>
         )}
       </section>

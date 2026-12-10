@@ -8,7 +8,7 @@ import { avisarPedidoConexao, CHAVE_TELEFONE_AVISO, contaDaPlataforma } from '@/
 import { cadastrarModelos, LISTA_PLATAFORMA } from '@/lib/laura/modelos'
 import { comErro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { prepararNumero } from '@/lib/whatsapp'
+import { numeroDoWhatsapp, prepararNumero } from '@/lib/whatsapp'
 import { exigirAdmin } from './acoes'
 
 function so(form: FormData, campo: string): string {
@@ -81,6 +81,11 @@ export async function salvarTelefoneAvisos(form: FormData) {
   }
   const numero = normalizarTelefone(bruto)
   if (!numero) redirect(comErro('/admin', 'WhatsApp dos avisos: escreva com DDD, por exemplo 71 99999-0000.') + '#avisos')
+  const conta = await contaDaPlataforma()
+  const remetente = conta ? await numeroDoWhatsapp(conta.phone_number_id) : null
+  if (remetente && normalizarTelefone(remetente) === numero) {
+    redirect(comErro('/admin', 'Esse é o número que manda o aviso. Use outro WhatsApp, por exemplo o seu pessoal.') + '#avisos')
+  }
   const { error } = await sb
     .from('plataforma_config')
     .upsert({ chave: CHAVE_TELEFONE_AVISO, valor: numero, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' })
@@ -107,14 +112,27 @@ export async function cadastrarModeloAviso() {
 export async function testarAviso() {
   const user = await exigirAdmin()
   const sb = supabaseAdmin()
-  const { count } = await sb
+  const { count, error: erroContagem } = await sb
     .from('auditoria')
     .select('id', { count: 'exact', head: true })
     .eq('acao', 'aviso_teste')
     .gte('criado_em', new Date(Date.now() - 3_600_000).toISOString())
+  if (erroContagem) redirect(comErro('/admin', `Não foi possível conferir o limite de testes: ${erroContagem.message}. Tente de novo.`) + '#avisos')
   if ((count ?? 0) >= 5) redirect(comErro('/admin', 'Já foram 5 avisos de teste na última hora. Espere um pouco.') + '#avisos')
+  // Conta a tentativa antes de enviar: se não der para registrar, não envia.
+  const { data: registro, error: erroRegistro } = await sb
+    .from('auditoria')
+    .insert({ autor_id: user.id, acao: 'aviso_teste' })
+    .select('id')
+    .single<{ id: number }>()
+  if (erroRegistro) redirect(comErro('/admin', `Não foi possível registrar o teste: ${erroRegistro.message}. Tente de novo.`) + '#avisos')
   const r = await avisarPedidoConexao('Empresa de teste', '5571999990000')
-  await sb.from('auditoria').insert({ autor_id: user.id, acao: 'aviso_teste', dados: r })
-  if (!r.enviado) redirect(comErro('/admin', `O aviso não saiu: ${r.motivo}.`) + '#avisos')
+  await sb.from('auditoria').update({ dados: r }).eq('id', registro.id)
+  if (!r.enviado) {
+    redirect(
+      comErro('/admin', `O aviso não saiu: ${r.motivo}. Confira se o modelo está aprovado e o número está certo, e tente de novo em alguns minutos.`) +
+        '#avisos',
+    )
+  }
   redirect('/admin?salvo=aviso-teste#avisos')
 }

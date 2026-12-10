@@ -18,7 +18,8 @@ export function telefoneLegivel(numero: string): string {
 export type ContaPlataforma = { phone_number_id: string; waba_id: string }
 
 /**
- * Conta de WhatsApp de onde saem os avisos da plataforma: o número ligado à empresa de um admin.
+ * Conta de WhatsApp de onde saem os avisos da plataforma: o número ligado à empresa de um admin
+ * (mesmo com a Laura dele pausada: pausar só tira as respostas automáticas).
  * É também a conta (portfólio) onde a equipe cadastra os números dos clientes novos.
  */
 export async function contaDaPlataforma(): Promise<ContaPlataforma | null> {
@@ -38,7 +39,6 @@ export async function contaDaPlataforma(): Promise<ContaPlataforma | null> {
       .from('whatsapp_contas')
       .select('phone_number_id, waba_id')
       .eq('empresa_id', m.empresa_id)
-      .eq('status', 'ativa')
       .maybeSingle<ContaPlataforma>()
     if (conta) return conta
   }
@@ -78,7 +78,7 @@ export async function avisarPedidoConexao(
     if (!conta) return { enviado: false, motivo: 'a empresa do admin não tem WhatsApp ligado para enviar o aviso' }
     const m = MODELOS_PLATAFORMA.avisoPedidoConexao
     await (dep.enviar ?? enviarModelo)(conta.phone_number_id, para, m.nome, [
-      empresaNome.slice(0, 60) || 'sem nome',
+      empresaNome.replace(/\s+/g, ' ').trim().slice(0, 60) || 'sem nome',
       telefoneLegivel(telefoneDaEmpresa),
     ])
     return { enviado: true }
