@@ -942,6 +942,7 @@ a {
 
 .balao-sistema {
   align-self: center;
+  overflow-wrap: anywhere;
   max-width: 92%;
   padding: 6px 10px;
   border-radius: var(--raio);
@@ -966,6 +967,7 @@ a {
 
 .simulador-envio input {
   flex: 1;
+  min-width: 0; /* sem isso o campo não encolhe e esconde o botão Enviar no celular */
   padding: 10px 12px;
   border: 1px solid #b9b2a3;
   border-radius: var(--raio);
