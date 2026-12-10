@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { mensalidade, PRECOS, reais } from '@ialaura/shared'
-import { cobrancaAtiva, contarTecnicosAdicionais, sincronizar } from '@/lib/cobranca'
+import { cobrancaAtiva, contarTecnicosAdicionais, DIAS_DE_TESTE, sincronizar } from '@/lib/cobranca'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { siteUrl } from '@/lib/laura/lembretes'
 import { exigirMembro } from '@/lib/sessao'
@@ -68,13 +68,21 @@ export default async function PaginaAssinatura({
   const indPagando = ind.filter((i) => i.assinaturas?.status === 'ativa' && !i.assinaturas.isenta).length
   const linkIndicacao = minha ? `${siteUrl()}/i/${minha.slug}` : null
   const valor = mensalidade(Math.max(adicionais, a?.tecnicos_cobrados ?? 0))
+  // Mesmo critério de lib/cobranca (temDireitoAoTeste): primeira vez, ou link aberto e nunca pago.
+  const comTeste = !a?.mp_preapproval_id || a.status === 'pendente'
+  const situacao = a?.isenta
+    ? 'Liberada sem cobrança'
+    : !a?.mp_preapproval_id
+      ? 'Ainda não assinada'
+      : STATUS[a.status ?? 'pendente']
 
   return (
     <div className="estreito sem-topo largura-media">
       <h1>{novo ? 'Último passo: assinatura' : 'Assinatura'}</h1>
       {novo && (
         <p className="apoio">
-          Empresa cadastrada. Assine para a Laura começar a atender. Depois você preenche as configurações e liga o WhatsApp.
+          Empresa cadastrada. Comece os {DIAS_DE_TESTE} dias grátis para a Laura atender. Depois você preenche as configurações e
+          liga o WhatsApp.
         </p>
       )}
       {erro && (
@@ -86,7 +94,7 @@ export default async function PaginaAssinatura({
       <dl className="resumo painel">
         <div>
           <dt>Situação</dt>
-          <dd>{a?.isenta ? 'Liberada sem cobrança' : STATUS[a?.status ?? 'pendente']}</dd>
+          <dd>{situacao}</dd>
         </div>
         <div>
           <dt>Plano</dt>
@@ -119,10 +127,17 @@ export default async function PaginaAssinatura({
             custa mais de R$ 2.500 por mês com os encargos e trabalha 8 horas por dia. A Laura responde a qualquer hora, inclusive
             à noite e no fim de semana, quando o cliente mais procura.
           </p>
-          <button className="botao">Assinar pelo Mercado Pago</button>
+          {comTeste && (
+            <p>
+              <strong>{DIAS_DE_TESTE} dias grátis.</strong> Você cadastra o cartão no Mercado Pago agora e a primeira cobrança só
+              sai depois de {DIAS_DE_TESTE} dias. Se não quiser continuar, cancele antes no app do Mercado Pago, em Assinaturas, e
+              não paga nada.
+            </p>
+          )}
+          <button className="botao">{comTeste ? `Começar os ${DIAS_DE_TESTE} dias grátis` : 'Assinar pelo Mercado Pago'}</button>
           <p className="fraco" style={{ marginTop: 8 }}>
-            Cobrança mensal no cartão. Ao adicionar um técnico, a próxima fatura já vem com ele. Ao remover, ele ainda
-            aparece na fatura seguinte.
+            Cobrança mensal no cartão pelo Mercado Pago. Ao adicionar um técnico, a próxima fatura já vem com ele. Ao remover,
+            ele ainda aparece na fatura seguinte.
           </p>
         </form>
       )}
