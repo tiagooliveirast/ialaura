@@ -45,7 +45,7 @@
 
 .dono-grade {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -64,9 +64,18 @@
 
 .dono-numeros {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 14px;
   margin: 0;
+}
+
+.dono-numeros > div {
+  min-width: 0;
+}
+
+/* O número em destaque (fonte maior) ocupa a linha inteira: nunca passa da caixa e os outros seguem lado a lado. */
+.dono-numeros .destaque {
+  grid-column: 1 / -1;
 }
 
 .dono-numeros dt {
@@ -193,6 +202,11 @@
 
 .dono-tv .dono-numeros dd {
   font-size: 2rem;
+}
+
+/* Na TV a fonte é maior: colunas mais largas para "R$ 12.345,67" caber. */
+.dono-tv .dono-numeros {
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
 }
 
 .dono-tv .dono-numeros .destaque dd {
