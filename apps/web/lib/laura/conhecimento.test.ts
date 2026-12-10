@@ -35,6 +35,9 @@ describe('essenciaisQueFaltam', () => {
       'valor da visita (ou como funciona o orçamento)',
     ])
   })
+  it('valor da visita (inclusive grátis, 0) conta como informado', () => {
+    expect(essenciaisQueFaltam(lerConhecimento({ horario: '8h às 18h' }), true, true, true)).toEqual([])
+  })
   it('regra de orçamento vale no lugar do valor da visita', () => {
     const c = lerConhecimento({ horario: '8h às 18h', orcamento: 'Visita grátis, orçamento na hora' })
     expect(essenciaisQueFaltam(c, false, true, true)).toEqual([])

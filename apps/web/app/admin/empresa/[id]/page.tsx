@@ -104,6 +104,9 @@ export default async function EmpresaAdmin({
             <p className="fraco">O essencial está preenchido.</p>
           )
         })()}
+      </section>
+
+      <section className="secao-admin">
         <h2>WhatsApp</h2>
         {conta ? (
           <p>

@@ -201,9 +201,13 @@ export function montarInstrucoes(
     c.precos ? `- Preços que você pode informar (só estes):\n${c.precos}` : '- Preço de serviço: não informe; diga que o técnico passa o orçamento na visita.',
     '',
     'VISITA TÉCNICA',
-    empresa.valor_visita_centavos != null
-      ? `- Valor da visita: ${reais(empresa.valor_visita_centavos)}${c.visita_descontada ? ', descontado do serviço se o cliente aprovar o conserto' : ''}.`
-      : '- Valor da visita: não informado (se perguntarem, passe para a equipe).',
+    empresa.valor_visita_centavos === 0
+      ? '- A visita é grátis.'
+      : empresa.valor_visita_centavos != null
+        ? `- Valor da visita: ${reais(empresa.valor_visita_centavos)}${c.visita_descontada ? ', descontado do serviço se o cliente aprovar o conserto' : ''}.`
+        : c.orcamento
+          ? '- Valor da visita: siga a regra de Orçamento em CONDIÇÕES.'
+          : '- Valor da visita: não informado (se perguntarem, passe para a equipe).',
     linha('Taxa ou regra por região', c.taxa_regiao),
     areas.length ? `- Atendemos em: ${areas.join('; ')}` : '- Área de atendimento: não informada (se perguntarem, passe para a equipe).',
     linha('Prazo para atender', c.prazo),

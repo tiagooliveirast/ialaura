@@ -24,6 +24,11 @@
   align-items: center;
 }
 
+.passos-painel li > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .passos-painel li .fraco {
   grid-column: 2;
   font-size: 0.8125rem;

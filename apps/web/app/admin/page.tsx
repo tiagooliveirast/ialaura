@@ -75,7 +75,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb.rpc('metricas', { p_inicio: inicio }),
     sb.rpc('metricas_por_empresa', { p_inicio: inicio }),
     sb.from('whatsapp_contas').select('empresa_id, status'),
-    sb.from('servicos').select('empresa_id'),
+    sb.from('servicos').select('empresa_id').eq('ativo', true),
     sb.from('areas_atendimento').select('empresa_id'),
     sb.from('conversas').select('empresa_id').eq('estado', 'humano'),
     sb.from('atendimentos').select('empresa_id, orcamento_centavos').eq('orcamento_status', 'recuperado').gte('recuperado_em', inicio),

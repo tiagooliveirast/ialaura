@@ -56,7 +56,7 @@ export default async function Inicio() {
     sb.from('atendimentos').select('id', { count: 'exact', head: true }).lt('data', hoje).in('status', ABERTOS),
     sb.from('empresas').select('valor_visita_centavos, conhecimento, slug, telefone').eq('id', empresa.id).single(),
     admin.from('whatsapp_contas').select('status').eq('empresa_id', empresa.id).maybeSingle(),
-    sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id),
+    sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('areas_atendimento').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id),
     sb.from('membros').select('id, nome, atende').eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('assinaturas').select('status, isenta').eq('empresa_id', empresa.id).maybeSingle(),
