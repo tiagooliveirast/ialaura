@@ -63,6 +63,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     { data: donos },
     { data: fatPlataforma },
     { data: pedidosWhats },
+    { count: filaParada },
   ] = await Promise.all([
     sb
       .from('empresas')
@@ -80,6 +81,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
     sb.from('membros').select('empresa_id, nome, telefone').eq('papel', 'dono').eq('ativo', true),
     sb.rpc('faturamento_laura', { p_inicio: inicio }),
     sb.from('auditoria').select('empresa_id, criado_em').eq('acao', 'whatsapp_pedido').order('criado_em', { ascending: false }),
+    sb
+      .from('webhook_eventos')
+      .select('id', { count: 'exact', head: true })
+      .is('processado_em', null)
+      .lt('recebido_em', new Date(Date.now() - 10 * 60_000).toISOString()),
   ])
   const fatP = fatPlataforma as FaturamentoLaura | null
   const contar = (l: Array<{ empresa_id: string }> | null) => {
@@ -338,6 +344,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </li>
           <li>
             <strong className="numero">{metricas?.fila_com_erro ?? 0}</strong> mensagens do WhatsApp com erro na fila
+          </li>
+          <li className={(filaParada ?? 0) > 0 ? 'alerta-forte' : undefined}>
+            <strong className="numero">{filaParada ?? 0}</strong> mensagens de clientes esperando resposta há mais de 10
+            minutos
+            {(filaParada ?? 0) > 0 && <span className="fraco">: a fila travou. Veja o erro em Supabase, tabela webhook_eventos.</span>}
           </li>
           <li>
             <strong className="numero">{metricas?.lembretes_falhos ?? 0}</strong> lembretes que falharam 3 vezes

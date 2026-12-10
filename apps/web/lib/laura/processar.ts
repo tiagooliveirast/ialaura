@@ -3,6 +3,7 @@ import { enviarImagem, enviarTexto } from '@/lib/whatsapp'
 import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
+import { eMensagemDaMeta } from './filtros'
 
 type Evento = {
   id: number
@@ -83,6 +84,8 @@ async function processarEvento(ev: Evento) {
   const sb = supabaseAdmin()
   const { phone_number_id, mensagem, contatos } = ev.payload
   if (!phone_number_id || !mensagem?.from) return
+  // Aviso automático da Meta no número da empresa: não é cliente, não abre conversa nem responde.
+  if (eMensagemDaMeta(mensagem.from, contatos)) return
 
   const { data: conta } = await sb
     .from('whatsapp_contas')
