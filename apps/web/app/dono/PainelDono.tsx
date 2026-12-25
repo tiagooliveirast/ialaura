@@ -115,7 +115,7 @@ export function PainelDono({
         {blocos
           .filter((b) => !ocultos.includes(b.id))
           .map((b) => (
-            <section key={b.id} className={`dono-bloco dono-${b.tipo}`}>
+            <section key={b.id} className="dono-bloco">
               <h2>
                 {b.titulo} <span className="dono-origem">{b.origem}</span>
               </h2>
