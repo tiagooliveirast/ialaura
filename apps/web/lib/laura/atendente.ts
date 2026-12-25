@@ -1,3 +1,4 @@
+import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/shared'
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
@@ -622,6 +623,7 @@ async function marcarVisita(
       periodo,
       descricao: descricao || null,
       origem: 'whatsapp',
+      tecnico_id: await tecnicoUnico(sb, empresaId),
       laura_credito,
     })
     .select('id')

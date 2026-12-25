@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { hojeEm, pedidoAgendamento } from '@ialaura/shared'
 import { comErro } from '@/lib/sessao'
+import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 
@@ -95,6 +96,7 @@ export async function pedirVisita(slug: string, form: FormData) {
       .filter(Boolean)
       .join('\n') || null,
     origem: 'site',
+    tecnico_id: await tecnicoUnico(sb, empresa.id),
   })
   if (error) redirect(comErro(volta, 'Não foi possível registrar o pedido. Tente de novo em instantes.'))
 

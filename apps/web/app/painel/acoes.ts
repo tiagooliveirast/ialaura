@@ -1,5 +1,6 @@
 'use server'
 
+import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { novoAtendimento, STATUS_ATENDIMENTO, type StatusAtendimento } from '@ialaura/shared'
@@ -53,6 +54,7 @@ export async function criarAtendimento(form: FormData) {
     periodo: d.periodo,
     descricao: d.descricao ?? null,
     origem: 'painel',
+    tecnico_id: await tecnicoUnico(sb, membro.empresa_id),
   })
   if (error) redirect(comErro('/painel/novo', `Não foi possível marcar a visita: ${error.message}`))
 
