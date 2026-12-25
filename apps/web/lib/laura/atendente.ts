@@ -2,6 +2,7 @@ import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/shared'
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
+import { CORRIGE_PROMESSA, CORRIGE_REPETICAO, jaPediuDados, LEMBRETE_JA_PEDIU, pedeDadosDoAparelho, prometeVisita } from './conferir-resposta'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
 import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA } from './ia'
 import { licoesAtivas, COMO_CLIENTES_ESCREVEM, SITUACOES_HUMANAS, type Licao } from './licoes'
@@ -170,7 +171,7 @@ export function montarInstrucoes(
     'PARA MARCAR A VISITA',
     '- Pergunte qual é o aparelho e o que está acontecendo.',
     ...regrasDosDadosQueAjudam(perguntar as string[], c.perguntar_antes?.includes('foto') ?? false),
-    '- Ofereça até 3 horários da lista de vagas.',
+    '- Ofereça até 3 horários da lista de vagas, escritos como gente fala (por exemplo "segunda, 28/12, de manhã"), nunca no formato AAAA-MM-DD.',
     `- Peça nome e endereço com número e bairro${c.perguntar_antes?.includes('referencia') ? ' (e um ponto de referência, se tiver; não é obrigatório)' : ''}. Depois chame marcar_visita.`,
     '- Depois de marcar, confirme o dia e o período em uma frase.',
     '',
@@ -322,13 +323,17 @@ async function conversar(
     { role: 'system', content: sistema },
     ...turnos.map((t): MensagemIA => (t.autor === 'cliente' ? { role: 'user', content: t.texto } : { role: 'assistant', content: t.texto })),
   ]
+  const jaPediu = visitas.length === 0 && jaPediuDados(turnos)
+  if (jaPediu) mensagens.push({ role: 'system', content: LEMBRETE_JA_PEDIU })
 
   let passouParaHumano = false
   let atendimentoCriado: string | null = null
   const acoes: string[] = []
   const imagens: Imagem[] = []
 
-  for (let rodada = 0; rodada < 3; rodada++) {
+  let correcoes = 0
+
+  for (let rodada = 0; rodada < 3 + correcoes; rodada++) {
     const r = await perguntar(mensagens, FERRAMENTAS)
     await sb.from('uso_ia').insert({
       empresa_id: empresa.id,
@@ -341,6 +346,21 @@ async function conversar(
 
     const chamadas = r.mensagem.tool_calls ?? []
     if (chamadas.length === 0) {
+      const texto = r.mensagem.content?.trim() ?? ''
+      const nadaFeito = !atendimentoCriado && !passouParaHumano && acoes.length === 0 && visitas.length === 0
+      const prometeu = nadaFeito && prometeVisita(texto)
+      const repetiu = nadaFeito && jaPediu && pedeDadosDoAparelho(texto)
+      if (correcoes < 2 && (prometeu || repetiu)) {
+        correcoes++
+        mensagens.push({ role: 'assistant', content: texto }, { role: 'system', content: prometeu ? CORRIGE_PROMESSA : CORRIGE_REPETICAO })
+        continue
+      }
+      if (prometeu) {
+        // Insistiu em dizer que marcou sem marcar: o cliente ficaria esperando um técnico que não vem.
+        const e = await executar('passar_para_humano', { motivo: 'A visita não foi marcada pelo sistema. Marque com o cliente.' }, vagas, visitas)
+        if (e.acao) acoes.push(e.acao)
+        return { resposta: 'Vou passar para a equipe confirmar a sua visita, já já alguém te responde.', passouParaHumano: true, atendimentoCriado, acoes, imagens }
+      }
       return { resposta: r.mensagem.content?.trim() || null, passouParaHumano, atendimentoCriado, acoes, imagens }
     }
     mensagens.push({ role: 'assistant', content: r.mensagem.content, tool_calls: chamadas })
