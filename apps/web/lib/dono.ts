@@ -21,37 +21,71 @@ export async function temHelo(userId: string): Promise<boolean> {
   return false
 }
 
+/** Tudo em centavos. Os nomes e a conta são os da tela Dinheiro da Helô, que é a referência. */
 export type DinheiroHelo = {
-  recebido: number
+  entrou: number
+  saiu: number
+  gastoNosServicos: number
+  sobrou: number
+  /** Média das entradas de OS. Mensalidade de plano e lançamento avulso não contam. Null = nenhuma. */
+  valorMedio: number | null
   aReceber: number
-  despesas: number
-  lucro: number
-  entradas: number
-} // centavos
+}
 
-/** Faturamento do mês pela Helô: entradas pagas, a receber, despesas pagas. */
-export async function dinheiroDoMes(userId: string, inicioMes: string): Promise<DinheiroHelo> {
-  const { data } = await supabaseAdminHelo()
-    .from('financial_transactions')
-    .select('type, amount, received_status')
-    .eq('user_id', userId)
-    .gte('date', inicioMes)
-  let recebido = 0
-  let aReceber = 0
-  let despesas = 0
-  let entradas = 0
-  for (const t of (data ?? []) as Array<{ type: string; amount: number | string; received_status: string | null }>) {
-    const c = Math.round(Number(t.amount) * 100)
-    if (!Number.isFinite(c)) continue
-    if (t.type === 'IN') {
-      if (t.received_status === 'pendente') aReceber += c
-      else {
-        recebido += c
-        entradas++
-      }
-    } else if (t.type === 'OUT' && t.received_status !== 'pendente') despesas += c
+type Lancamento = { type: string; amount: unknown; received_status: string | null; reference_type: string | null }
+
+/** Mesma conta de getFinancialSummary (src/lib/db.ts da Helô). Mudou lá, muda aqui. */
+export function somarDinheiro(lancamentos: readonly Lancamento[], custosDasOs: readonly unknown[]): DinheiroHelo {
+  const soma = (l: readonly Lancamento[]) => l.reduce((t, x) => t + cent(x.amount), 0)
+  const pagos = lancamentos.filter((l) => l.received_status === 'pago')
+  const entradas = pagos.filter((l) => l.type === 'IN')
+  const deOs = entradas.filter((l) => l.reference_type === 'OS')
+  const entrou = soma(entradas)
+  const saiu = soma(pagos.filter((l) => l.type === 'OUT'))
+  const gastoNosServicos = custosDasOs.reduce<number>((t, c) => t + cent(c), 0)
+  return {
+    entrou,
+    saiu,
+    gastoNosServicos,
+    sobrou: entrou - saiu - gastoNosServicos,
+    valorMedio: deOs.length ? Math.round(soma(deOs) / deOs.length) : null,
+    aReceber: soma(lancamentos.filter((l) => l.type === 'IN' && l.received_status === 'pendente')),
   }
-  return { recebido, aReceber, despesas, lucro: recebido - despesas, entradas }
+}
+
+/** Último dia do mês de uma data AAAA-MM-DD. */
+export function fimDoMes(data: string): string {
+  const [a, m] = data.split('-').map(Number)
+  return new Date(Date.UTC(a!, m!, 0)).toISOString().slice(0, 10)
+}
+
+/** Dinheiro do mês pela Helô, do primeiro ao último dia: lançamento de outro mês não entra. */
+export async function dinheiroDoMes(userId: string, inicioMes: string): Promise<DinheiroHelo> {
+  const sb = supabaseAdminHelo()
+  const fim = fimDoMes(inicioMes)
+  const [lancamentos, custos] = await Promise.all([
+    sb
+      .from('financial_transactions')
+      .select('type, amount, received_status, reference_type')
+      .eq('user_id', userId)
+      .gte('date', inicioMes)
+      .lte('date', fim),
+    sb
+      .from('work_orders')
+      .select('cost_amount')
+      .eq('user_id', userId)
+      .eq('status', 'concluido')
+      .gt('cost_amount', 0)
+      .gte('created_at', inicioMes)
+      .lte('created_at', `${fim}T23:59:59`),
+  ])
+  // Sem os dois lados da conta o lucro sairia errado: melhor avisar do que mostrar número falso.
+  const erro = lancamentos.error ?? custos.error
+  if (erro) throw new Error(`Não foi possível ler o financeiro da Helô: ${erro.message}`)
+  return somarDinheiro(
+    (lancamentos.data ?? []) as Lancamento[],
+    ((custos.data ?? []) as Array<{ cost_amount: unknown }>).map((c) => c.cost_amount),
+  )
 }
 
 const cent = (v: unknown) => {

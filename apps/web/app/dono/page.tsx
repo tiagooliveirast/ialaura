@@ -130,7 +130,7 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
   const realizadas = mes.filter((v) => v.status === 'finalizado')
   const comValor = realizadas.filter((v) => (v.valor_centavos ?? 0) > 0)
   const ticketLaura = comValor.length ? Math.round(comValor.reduce((t, v) => t + (v.valor_centavos ?? 0), 0) / comValor.length) : null
-  const ticket = dinheiro.entradas ? Math.round(dinheiro.recebido / dinheiro.entradas) : ticketLaura
+  const ticket = dinheiro.valorMedio ?? ticketLaura
   const consertos = mes.filter((v) => v.orcamento_status === 'aprovado' || v.orcamento_status === 'recuperado').length
   const notasNps = (notas.data ?? []) as Array<{ nota_nps: number }>
   const recomendam = notasNps.length ? Math.round((10 * notasNps.filter((n) => n.nota_nps >= 9).length) / notasNps.length) : null
@@ -150,17 +150,18 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
       tipo: 'numeros',
       numeros: mostrarValores
         ? [
-            { rotulo: 'Recebido', valor: reais(dinheiro.recebido), destaque: true },
-            { rotulo: 'Lucro', valor: reais(dinheiro.lucro), alerta: dinheiro.lucro < 0 },
+            { rotulo: 'Dinheiro que entrou', valor: reais(dinheiro.entrou), destaque: true },
+            { rotulo: 'Sobrou no mês', valor: reais(dinheiro.sobrou), alerta: dinheiro.sobrou < 0 },
+            { rotulo: 'Dinheiro que saiu', valor: reais(dinheiro.saiu) },
+            { rotulo: 'Gasto nos serviços', valor: reais(dinheiro.gastoNosServicos) },
+            { rotulo: 'Valor médio por serviço', valor: ticket ? reais(ticket) : '–' },
             { rotulo: 'A receber', valor: reais(dinheiro.aReceber) },
             { rotulo: 'Atrasado', valor: reais(helo.vencidoAReceber), alerta: helo.vencidoAReceber > 0 },
-            { rotulo: 'Despesas pagas', valor: reais(dinheiro.despesas) },
-            { rotulo: 'Ticket médio', valor: ticket ? reais(ticket) : '–' },
-            ...(helo.retiradaPct && dinheiro.lucro > 0
+            ...(helo.retiradaPct && dinheiro.sobrou > 0
               ? [
                   {
                     rotulo: 'Pode retirar',
-                    valor: reais(Math.round((dinheiro.lucro * helo.retiradaPct) / 100)),
+                    valor: reais(Math.round((dinheiro.sobrou * helo.retiradaPct) / 100)),
                     nota: `${helo.retiradaPct}% do lucro, como definido na Helô`,
                   },
                 ]
@@ -169,7 +170,7 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
         : [{ rotulo: 'Valores escondidos na TV', valor: '–', nota: 'Ligue em Configurações para mostrar' }],
       meta:
         mostrarValores && helo.metaLucro
-          ? { rotulo: 'Meta de lucro do mês', atual: Math.max(0, dinheiro.lucro), alvo: helo.metaLucro, texto: `${reais(Math.max(0, dinheiro.lucro))} de ${reais(helo.metaLucro)}` }
+          ? { rotulo: 'Meta de lucro do mês', atual: Math.max(0, dinheiro.sobrou), alvo: helo.metaLucro, texto: `${reais(Math.max(0, dinheiro.sobrou))} de ${reais(helo.metaLucro)}` }
           : undefined,
     },
     {
