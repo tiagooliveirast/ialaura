@@ -4,8 +4,8 @@
  */
 export type MensagemCurta = { autor: string; conteudo: string | null; tipo?: string | null }
 
-/** Teto de respostas da Laura na mesma conversa em uma hora. Conversa real de agendamento fica bem abaixo. */
-export const MAX_RESPOSTAS_POR_HORA = 25
+/** Teto de respostas da Laura na mesma conversa em um dia. Um agendamento completo usa menos de 15. */
+export const MAX_RESPOSTAS = 40
 
 function palavras(t: string): Set<string> {
   return new Set(
@@ -30,24 +30,35 @@ export function parecenca(a: string, b: string): number {
 
 const FRASES_DE_ROBO = [
   /encerr\w* (a )?(sua |esta |essa )?sess[aã]o/i,
-  /(sou|aqui [eé]) (o|a|um|uma) (seu |sua )?(assistente|atendente) virtual/i,
-  /mensagem autom[aá]tica/i,
+  /^\W*(ol[aá][,!. ]+)?(eu )?(sou|aqui [eé]) (o|a|um|uma) (seu |sua )?(assistente|atendente) virtual/i,
+  /^\W*est[ae] [eé] uma mensagem autom[aá]tica/i,
   /n[aã]o responda (a )?est[ae] mensagem/i,
 ]
 
+/** Quantas mensagens longas quase iguais, cada uma depois de uma resposta da Laura, indicam um robô. */
+const REPETICOES = 4
+
 /**
- * Do outro lado parece haver um robô?
- * - três mensagens seguidas do "cliente" quase iguais e longas (gente que repete escreve curto); ou
- * - frase típica de atendente automático em duas mensagens diferentes.
- * `mensagens` em ordem, da mais antiga para a mais nova.
+ * Do outro lado parece haver um robô? Só olha as ÚLTIMAS mensagens do cliente, e só conta repetição que veio
+ * depois de uma resposta da Laura: gente que repete a pergunta porque ninguém respondeu não é robô.
+ * - as duas últimas são frases típicas de atendente automático; ou
+ * - as quatro últimas são longas e quase iguais.
+ * `mensagens` em ordem, da mais antiga para a mais nova, já a partir da última vez que a conversa mudou de mãos.
  */
 export function pareceRobo(mensagens: MensagemCurta[]): boolean {
-  const doCliente = mensagens
-    .filter((m) => m.autor === 'cliente' && (m.tipo ?? 'text') === 'text' && m.conteudo)
-    .map((m) => m.conteudo as string)
-  if (doCliente.filter((t) => FRASES_DE_ROBO.some((r) => r.test(t))).length >= 2) return true
-  const [a, b, c] = doCliente.slice(-3)
-  if (!a || !b || !c) return false
-  if ([a, b, c].some((t) => palavras(t).size < 7)) return false
-  return parecenca(a, b) >= 0.6 && parecenca(b, c) >= 0.6
+  const seguidas: string[] = [] // da mais nova para a mais antiga, uma por resposta da Laura
+  let houveResposta = true
+  for (const m of [...mensagens].reverse()) {
+    if (m.autor === 'ia') houveResposta = true
+    else if (m.autor === 'cliente') {
+      if ((m.tipo ?? 'text') !== 'text' || !m.conteudo) break
+      if (houveResposta) seguidas.push(m.conteudo)
+      houveResposta = false
+    } else break
+    if (seguidas.length === REPETICOES) break
+  }
+  const automatica = (t: string | undefined) => !!t && FRASES_DE_ROBO.some((r) => r.test(t))
+  if (automatica(seguidas[0]) && automatica(seguidas[1])) return true
+  if (seguidas.length < REPETICOES || seguidas.some((t) => palavras(t).size < 7)) return false
+  return seguidas.every((t, i) => i === 0 || parecenca(t, seguidas[i - 1]!) >= 0.7)
 }
