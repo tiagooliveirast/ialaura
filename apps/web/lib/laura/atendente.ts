@@ -3,6 +3,7 @@ import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
 import { CORRIGE_PROMESSA, CORRIGE_REPETICAO, jaPediuDados, LEMBRETE_JA_PEDIU, pedeDadosDoAparelho, prometeVisita } from './conferir-resposta'
+import { CONVERSAR_E_VENDER, lembreteDoMomento } from './conversa-humana'
 import { comExplicacao, explicacaoDaVisita, jaExplicou, ofereceHorario, vagaPorExtenso, voltaDeAviso } from './explicacao-visita'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
 import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA, type RespostaIA } from './ia'
@@ -182,6 +183,8 @@ export function montarInstrucoes(
     '',
     SITUACOES_HUMANAS,
     '',
+    CONVERSAR_E_VENDER,
+    '',
     COMO_CLIENTES_ESCREVEM,
     '',
     'VISITA JÁ MARCADA',
@@ -341,7 +344,6 @@ async function conversar(
     ...turnos.map((t): MensagemIA => (t.autor === 'cliente' ? { role: 'user', content: t.texto } : { role: 'assistant', content: t.texto })),
   ]
   const jaPediu = visitas.length === 0 && jaPediuDados(turnos)
-  if (jaPediu) mensagens.push({ role: 'system', content: LEMBRETE_JA_PEDIU })
 
   let passouParaHumano = false
   let atendimentoCriado: string | null = null
@@ -357,6 +359,9 @@ async function conversar(
     texto && explicacao && faltaExplicar && ofereceHorario(texto, vagas) && !jaExplicou([texto], explicacao)
       ? comExplicacao(texto, explicacao)
       : texto
+  const lembretes = [jaPediu ? LEMBRETE_JA_PEDIU : null, lembreteDoMomento(turnos, visitas.length > 0)].filter(Boolean)
+  if (lembretes.length) mensagens.push({ role: 'system', content: lembretes.join('\n\n') })
+
   let promessas = 0
   let repeticoes = 0
 
