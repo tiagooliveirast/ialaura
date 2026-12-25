@@ -5,6 +5,7 @@ import { MODELOS } from './modelos'
 
 type Sb = ReturnType<typeof supabaseAdmin>
 
+const ENCERRADAS = '(cancelado,finalizado,nao_compareceu)'
 const APROVA = /^aprovo o conserto[.! ]*$/i
 
 /** O cliente tocou no botão "Aprovo o conserto"? Texto livre não aprova: quem decide o caso é a equipe. */
@@ -31,11 +32,12 @@ export async function tratarRespostaDoOrcamento(
   if (aprovouPeloBotao(texto) && mensagemRespondida) {
     const { data: v, error } = await sb
       .from('atendimentos')
-      .select('id, aprovacao, orcamento_centavos')
+      .select('id, aprovacao, status, orcamento_centavos')
       .eq('empresa_id', empresaId)
       .eq('orcamento_wa_id', mensagemRespondida)
-      .maybeSingle<{ id: string; aprovacao: string; orcamento_centavos: number | null }>()
+      .maybeSingle<{ id: string; aprovacao: string; status: string; orcamento_centavos: number | null }>()
     if (error) throw new Error(`Não foi possível ler o orçamento: ${error.message}`)
+    if (v && ['cancelado', 'nao_compareceu'].includes(v.status)) return 'equipe'
     if (v?.aprovacao === 'aprovado') return 'aprovado'
     if (v?.aprovacao === 'enviado') {
       const { data: mudou, error: e2 } = await sb
@@ -45,6 +47,7 @@ export async function tratarRespostaDoOrcamento(
         .eq('id', v.id)
         .eq('orcamento_wa_id', mensagemRespondida)
         .eq('aprovacao', 'enviado')
+        .not('status', 'in', ENCERRADAS)
         .select('id')
       if (e2) throw new Error(`Não foi possível gravar a aprovação: ${e2.message}`)
       // Zero linhas: a equipe decidiu ou mudou o valor no mesmo instante.
@@ -60,15 +63,17 @@ export async function tratarRespostaDoOrcamento(
     .maybeSingle<{ id: string }>()
   if (e3) throw new Error(`Não foi possível ler o cliente: ${e3.message}`)
   if (!cliente) return null
-  const { count, error: e4 } = await sb
+  const { data: abertas, error: e4 } = await sb
     .from('atendimentos')
-    .select('id', { count: 'exact', head: true })
+    .select('aprovacao, orcamento_centavos')
     .eq('empresa_id', empresaId)
     .eq('cliente_id', cliente.id)
-    .eq('aprovacao', 'enviado')
-    .not('status', 'in', '(cancelado,finalizado,nao_compareceu)')
+    .in('aprovacao', ['diagnostico', 'enviado'])
+    .not('status', 'in', ENCERRADAS)
   if (e4) throw new Error(`Não foi possível ler os orçamentos: ${e4.message}`)
-  return (count ?? 0) > 0 ? 'equipe' : null
+  // Orçamento sendo refeito: o botão da mensagem antiga também vai para a equipe.
+  const espera = (abertas ?? []).some((v) => v.aprovacao === 'enviado' || (v.orcamento_centavos != null && aprovouPeloBotao(texto)))
+  return espera ? 'equipe' : null
 }
 
 /** Avisa o escritório no WhatsApp que há diagnóstico esperando orçamento. Sem telefone cadastrado, só o painel mostra. */

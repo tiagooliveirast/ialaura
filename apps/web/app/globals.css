@@ -1360,6 +1360,7 @@ a {
   padding-bottom: 20px;
 }
 
+.visitas li,
 .visita-descricao,
 .finalizar {
   overflow-wrap: anywhere;
