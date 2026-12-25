@@ -5,6 +5,7 @@ import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
 import { eMensagemDaMeta } from './filtros'
+import { tratarRespostaDoOrcamento } from './orcamento-equipe'
 import { MAX_RESPOSTAS, pareceRobo } from './robo'
 
 type Evento = {
@@ -21,6 +22,7 @@ type Evento = {
       timestamp?: string
       text?: { body?: string }
       button?: { text?: string }
+      context?: { id?: string }
       interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }
       audio?: { id?: string; mime_type?: string; voice?: boolean }
       image?: { id?: string; mime_type?: string; caption?: string }
@@ -34,6 +36,31 @@ const SEM_TEXTO =
 const AUDIO_FALHOU = 'Não consegui ouvir seu áudio direito. Pode me mandar de novo ou escrever em poucas palavras?'
 
 const PASSOU_PARA_EQUIPE = 'Vou passar sua mensagem para a equipe. Alguém da empresa responde assim que puder.'
+
+const ORCAMENTO_APROVADO = 'Obrigado! Orçamento aprovado. A equipe segue com o conserto.'
+
+/** Resposta de texto fixo, sem passar pelo modelo de IA. */
+async function responderFixo(
+  sb: ReturnType<typeof supabaseAdmin>,
+  empresaId: string,
+  conversaId: string,
+  phoneNumberId: string,
+  para: string,
+  conteudo: string,
+) {
+  let waId: string | null
+  try {
+    waId = await enviarTexto(phoneNumberId, para, conteudo)
+  } catch (e) {
+    // O estado já mudou (equipe assumiu ou orçamento aprovado): repetir o evento faria a Laura responder fora de hora.
+    console.error('laura: resposta fixa falhou', e instanceof Error ? e.message : e)
+    await registrarAviso(empresaId, conversaId, `Não consegui mandar esta mensagem ao cliente: ${conteudo}`)
+    return
+  }
+  await sb
+    .from('mensagens')
+    .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'ia', wa_message_id: waId, tipo: 'text', conteudo })
+}
 
 /** Linha interna da conversa: aparece para a equipe, não vai para o cliente nem para o modelo de IA. */
 async function registrarAviso(empresaId: string, conversaId: string, conteudo: string) {
@@ -263,6 +290,20 @@ async function processarEvento(ev: Evento) {
     if ((count ?? 0) > 0) return
   }
 
+  // Orçamento enviado pela equipe: o botão aprova na hora; qualquer outra resposta quem negocia é a equipe.
+  const orcamento = await tratarRespostaDoOrcamento(sb, empresa.id, telefoneCliente, texto, mensagem.context?.id ?? null)
+  if (orcamento === 'aprovado') {
+    await registrarAviso(empresa.id, conversa.id, 'O cliente aprovou o orçamento. O serviço foi liberado para o técnico.')
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, ORCAMENTO_APROVADO)
+    return
+  }
+  if (orcamento === 'equipe' && conversa.estado === 'ia') {
+    await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
+    await registrarAviso(empresa.id, conversa.id, 'Cliente com orçamento em aberto respondeu. A negociação é com a equipe.')
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
+    return
+  }
+
   if (conversa.estado !== 'ia') return
 
   // Cliente costuma mandar várias mensagens curtas seguidas ("Oi", "Bom dia", e depois o problema).
@@ -275,22 +316,7 @@ async function processarEvento(ev: Evento) {
     const { error: erroEstado } = await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
     if (erroEstado) throw new Error(`Não foi possível passar a conversa para a equipe: ${erroEstado.message}`)
     await registrarAviso(empresa.id, conversa.id, motivo)
-    try {
-      const waAviso = await enviarTexto(phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
-      await sb.from('mensagens').insert({
-        empresa_id: empresa.id,
-        conversa_id: conversa.id,
-        direcao: 'saida',
-        autor: 'ia',
-        wa_message_id: waAviso,
-        tipo: 'text',
-        conteudo: PASSOU_PARA_EQUIPE,
-      })
-    } catch (e) {
-      // A conversa já está com a equipe: tentar de novo não adiantaria, então fica registrado para alguém ligar.
-      console.error('laura: aviso ao cliente falhou', e instanceof Error ? e.message : e)
-      await registrarAviso(empresa.id, conversa.id, 'Não consegui avisar o cliente que a equipe vai responder.')
-    }
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
     return
   }
 

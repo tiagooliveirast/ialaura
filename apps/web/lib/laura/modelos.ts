@@ -69,6 +69,12 @@ export const MODELOS = {
     exemplo: ['Maria', 'Sheik Manutenções', 'troca do compressor da geladeira', 'R$ 650,00'],
     botoes: ['Aprovo o conserto', 'Tenho uma dúvida'],
   },
+  diagnosticoPronto: {
+    nome: 'laura_diagnostico_pronto',
+    texto:
+      'Diagnóstico pronto na {{1}}: visita de {{2}}, enviado por {{3}}. Abra Orçamentos no painel da IA Laura para passar o valor ao cliente.',
+    exemplo: ['Sheik Manutenções', 'Maria', 'Carlos'],
+  },
   retornoManutencao: {
     nome: 'laura_retorno_manutencao',
     texto:
