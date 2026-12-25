@@ -24,6 +24,7 @@ export type Conhecimento = {
   nao_atende?: string
   // Visita
   visita_descontada?: boolean
+  explicacao_visita?: string
   taxa_regiao?: string
   prazo?: string
   urgencia?: string
@@ -102,6 +103,7 @@ export function lerConhecimento(valor: unknown): Conhecimento {
     marcas: texto(v.marcas, 1000),
     nao_atende: texto(v.nao_atende, 1000),
     visita_descontada: v.visita_descontada === true,
+    explicacao_visita: texto(v.explicacao_visita, 700),
     taxa_regiao: texto(v.taxa_regiao, 1000),
     prazo: texto(v.prazo, 300),
     urgencia: texto(v.urgencia, 500),

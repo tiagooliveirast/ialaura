@@ -205,6 +205,14 @@ export default async function TreinarLaura({ searchParams }: { searchParams: Pro
                   <input type="checkbox" name="visita_descontada" defaultChecked={c.visita_descontada} /> A visita é descontada se o cliente
                   aprovar o conserto
                 </label>
+                <Campo
+                  nome="explicacao_visita"
+                  rotulo="Como a visita funciona, com as suas palavras"
+                  valor={c.explicacao_visita}
+                  linhas={4}
+                  max={700}
+                  ajuda="A Laura manda este texto antes de marcar, sempre. Se ficar vazio, ela usa o valor da visita acima."
+                />
                 <label className="campo">
                   <span>Bairros e cidades atendidos, um por linha</span>
                   <textarea
