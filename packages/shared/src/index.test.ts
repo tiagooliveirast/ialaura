@@ -57,4 +57,8 @@ describe('telefoneDoWhatsapp', () => {
     expect(telefoneDoWhatsapp('557133334444')).toBe('557133334444')
     expect(telefoneDoWhatsapp('16465894168')).toBe('16465894168')
   })
+  it('o número digitado sem o 9 fica igual ao do WhatsApp', () => {
+    expect(normalizarTelefone('71 8620-0412')).toBe('5571986200412')
+    expect(normalizarTelefone('(71) 3333-4444')).toBe('557133334444')
+  })
 })
