@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 import { dataCurta, hojeEm, reais, ROTULO_PERIODO } from '@ialaura/shared'
-import { proximosDias, vagasDisponiveis } from '@/lib/laura/agenda'
+import { horaEm, periodoAindaServe, proximosDias, vagasDisponiveis } from '@/lib/laura/agenda'
 import { lerConhecimento } from '@/lib/laura/conhecimento'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { pedirVisita } from './acoes'
@@ -59,7 +59,9 @@ export default async function Site({
   const [{ data: servicos }, { data: areas }, vagas] = await Promise.all([
     sb.from('servicos').select('nome').eq('empresa_id', empresa.id).eq('ativo', true).order('nome'),
     sb.from('areas_atendimento').select('bairro, cidade').eq('empresa_id', empresa.id),
-    vagasDisponiveis(sb, empresa.id, proximosDias(hoje, 7, c)),
+    vagasDisponiveis(sb, empresa.id, proximosDias(hoje, 7, c)).then((lista) =>
+      lista.filter((v) => periodoAindaServe(v, hoje, horaEm(empresa.fuso))),
+    ),
   ])
   const onde = [empresa.cidade, empresa.uf].filter(Boolean).join(' - ')
   const whats = empresa.telefone ? `https://wa.me/${empresa.telefone}` : null

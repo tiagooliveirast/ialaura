@@ -2,7 +2,10 @@
 
 import { redirect } from 'next/navigation'
 import { hojeEm, pedidoAgendamento } from '@ialaura/shared'
+import { atendeNoDia, horaEm, periodoAindaServe } from '@/lib/laura/agenda'
+import { lerConhecimento } from '@/lib/laura/conhecimento'
 import { comErro } from '@/lib/sessao'
+import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { SLUG_TESTE } from '@/lib/laura/teste-constantes'
 
@@ -22,9 +25,9 @@ export async function pedirVisita(slug: string, form: FormData) {
   const sb = supabaseAdmin()
   const { data: empresa } = await sb
     .from('empresas')
-    .select('id, fuso')
+    .select('id, fuso, conhecimento')
     .eq('slug', slug)
-    .maybeSingle<{ id: string; fuso: string }>()
+    .maybeSingle<{ id: string; fuso: string; conhecimento: unknown }>()
   if (!empresa) redirect('/')
 
   const [data, periodo] = String(form.get('quando') ?? '').split('|')
@@ -49,7 +52,12 @@ export async function pedirVisita(slug: string, form: FormData) {
   }
   const d = lido.data
 
-  if (d.data < hojeEm(empresa.fuso)) redirect(comErro(volta, 'Esse dia já passou. Escolha outro.'))
+  if (!periodoAindaServe(d, hojeEm(empresa.fuso), horaEm(empresa.fuso))) {
+    redirect(comErro(volta, 'Esse horário já passou. Escolha outro.'))
+  }
+  if (!atendeNoDia(d.data, lerConhecimento(empresa.conhecimento))) {
+    redirect(comErro(volta, 'A empresa não atende nesse dia. Escolha outro.'))
+  }
 
   // Confere de novo no servidor: a vaga pode ter sido ocupada enquanto o cliente preenchia.
   const { data: vagas, error: erroVagas } = await sb.rpc('vagas_livres', {
@@ -95,6 +103,7 @@ export async function pedirVisita(slug: string, form: FormData) {
       .filter(Boolean)
       .join('\n') || null,
     origem: 'site',
+    tecnico_id: await tecnicoUnico(sb, empresa.id),
   })
   if (error) redirect(comErro(volta, 'Não foi possível registrar o pedido. Tente de novo em instantes.'))
 
