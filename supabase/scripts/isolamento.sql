@@ -19,7 +19,8 @@ declare
     'eh_admin()', 'eh_dono(emp uuid)', 'gere(emp uuid)', 'papel_em(emp uuid)', 'meu_mes()', 'meus_atendimentos()',
     'pode_mexer_visita(p_atendimento uuid)', 'tem_laura()', 'visitas_para_helo(p_inicio date, p_fim date)',
     'registrar_orcamento(p_atendimento uuid, p_status text, p_valor_centavos integer, p_motivo text)',
-    'registrar_diagnostico(p_atendimento uuid, p_defeito text, p_pecas text)', 'minhas_aprovacoes()'];
+    'registrar_diagnostico(p_atendimento uuid, p_defeito text, p_pecas text)', 'minhas_aprovacoes()',
+    'decidir_orcamento(p_atendimento uuid, p_decisao text, p_valor_centavos integer, p_motivo text)'];
 begin
   -- 0. Permissões gerais: anônimo não entra no schema; só as funções da lista estão liberadas.
   if has_schema_privilege('anon', 'laura', 'usage') then falhas := falhas || 'anônimo tem acesso ao schema laura'::text; end if;
@@ -134,6 +135,11 @@ begin
     falhas := falhas || 'registrar_diagnostico aceita visita de B'::text;
   exception when raise_exception then null;
             when others then falhas := falhas || format('registrar_diagnostico deu erro inesperado: %s', sqlerrm); end;
+  begin
+    perform laura.decidir_orcamento(at_b, 'aprovado', 100, null);
+    falhas := falhas || 'decidir_orcamento aceita visita de B'::text;
+  exception when raise_exception then null;
+            when others then falhas := falhas || format('decidir_orcamento deu erro inesperado: %s', sqlerrm); end;
   select count(*) into n from laura.minhas_aprovacoes() m where m.id = at_b;
   if n > 0 then falhas := falhas || 'minhas_aprovacoes mostra visita de B'::text; end if;
   select count(*) into n from laura.meus_atendimentos() m where m.id = at_b;

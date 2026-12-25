@@ -12,39 +12,63 @@ export function aprovouPeloBotao(texto: string | null): boolean {
   return !!texto && APROVA.test(texto.trim())
 }
 
-export type Pendente = { id: string; orcamento_centavos: number | null }
+export type RespostaOrcamento = 'aprovado' | 'equipe' | null
 
-/** Orçamento que a equipe mandou para este cliente e ainda não teve resposta. O mais recente primeiro. */
-export async function orcamentoEsperandoCliente(sb: Sb, empresaId: string, telefone: string): Promise<Pendente | null> {
-  const { data: cliente } = await sb
+/**
+ * Trata a mensagem de um cliente que tem orçamento enviado pela equipe.
+ * - tocou em "Aprovo o conserto" na mensagem do orçamento atual: aprova na hora;
+ * - qualquer outra resposta com orçamento em aberto (inclusive botão de um valor antigo): quem negocia é a equipe;
+ * - sem orçamento em aberto: null, a conversa segue normal.
+ * Erro do banco sobe, para a fila tentar de novo. Repetir o mesmo toque dá o mesmo resultado.
+ */
+export async function tratarRespostaDoOrcamento(
+  sb: Sb,
+  empresaId: string,
+  telefone: string,
+  texto: string | null,
+  mensagemRespondida: string | null,
+): Promise<RespostaOrcamento> {
+  if (aprovouPeloBotao(texto) && mensagemRespondida) {
+    const { data: v, error } = await sb
+      .from('atendimentos')
+      .select('id, aprovacao, orcamento_centavos')
+      .eq('empresa_id', empresaId)
+      .eq('orcamento_wa_id', mensagemRespondida)
+      .maybeSingle<{ id: string; aprovacao: string; orcamento_centavos: number | null }>()
+    if (error) throw new Error(`Não foi possível ler o orçamento: ${error.message}`)
+    if (v?.aprovacao === 'aprovado') return 'aprovado'
+    if (v?.aprovacao === 'enviado') {
+      const { data: mudou, error: e2 } = await sb
+        .from('atendimentos')
+        .update({ aprovacao: 'aprovado', orcamento_status: 'aprovado', valor_centavos: v.orcamento_centavos })
+        .eq('empresa_id', empresaId)
+        .eq('id', v.id)
+        .eq('orcamento_wa_id', mensagemRespondida)
+        .eq('aprovacao', 'enviado')
+        .select('id')
+      if (e2) throw new Error(`Não foi possível gravar a aprovação: ${e2.message}`)
+      // Zero linhas: a equipe decidiu ou mudou o valor no mesmo instante.
+      return mudou?.length ? 'aprovado' : 'equipe'
+    }
+  }
+
+  const { data: cliente, error: e3 } = await sb
     .from('clientes')
     .select('id')
     .eq('empresa_id', empresaId)
     .eq('telefone', telefone)
     .maybeSingle<{ id: string }>()
+  if (e3) throw new Error(`Não foi possível ler o cliente: ${e3.message}`)
   if (!cliente) return null
-  const { data } = await sb
+  const { count, error: e4 } = await sb
     .from('atendimentos')
-    .select('id, orcamento_centavos')
+    .select('id', { count: 'exact', head: true })
     .eq('empresa_id', empresaId)
     .eq('cliente_id', cliente.id)
     .eq('aprovacao', 'enviado')
     .not('status', 'in', '(cancelado,finalizado,nao_compareceu)')
-    .order('diagnostico_em', { ascending: false, nullsFirst: false })
-    .limit(1)
-    .maybeSingle<Pendente>()
-  return data ?? null
-}
-
-/** Grava a aprovação do cliente. Rodar duas vezes dá o mesmo resultado. */
-export async function gravarAprovacao(sb: Sb, empresaId: string, p: Pendente): Promise<void> {
-  const { error } = await sb
-    .from('atendimentos')
-    .update({ aprovacao: 'aprovado', orcamento_status: 'aprovado', valor_centavos: p.orcamento_centavos })
-    .eq('empresa_id', empresaId)
-    .eq('id', p.id)
-    .eq('aprovacao', 'enviado')
-  if (error) throw new Error(`Não foi possível gravar a aprovação: ${error.message}`)
+  if (e4) throw new Error(`Não foi possível ler os orçamentos: ${e4.message}`)
+  return (count ?? 0) > 0 ? 'equipe' : null
 }
 
 /** Avisa o escritório no WhatsApp que há diagnóstico esperando orçamento. Sem telefone cadastrado, só o painel mostra. */

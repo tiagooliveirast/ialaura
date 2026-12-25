@@ -11,6 +11,10 @@ alter table laura.atendimentos add column if not exists diagnostico_em timestamp
 -- diagnostico: esperando o escritório | enviado: cliente recebeu o orçamento | aprovado | recusado
 alter table laura.atendimentos add column if not exists aprovacao text
   check (aprovacao in ('diagnostico', 'enviado', 'aprovado', 'recusado'));
+alter table laura.atendimentos add column if not exists orcamento_servico text check (char_length(orcamento_servico) <= 200);
+-- Mensagem do último orçamento enviado: só o botão desta mensagem aprova (o de um valor antigo não vale).
+alter table laura.atendimentos add column if not exists orcamento_wa_id text;
+create index if not exists atendimentos_orcamento_wa on laura.atendimentos (orcamento_wa_id) where orcamento_wa_id is not null;
 create index if not exists atendimentos_aprovacao on laura.atendimentos (empresa_id, aprovacao)
   where aprovacao in ('diagnostico', 'enviado');
 
@@ -46,8 +50,9 @@ language sql stable security definer set search_path = '' as $$
     from laura.atendimentos a
     join laura.membros m on m.id = a.tecnico_id and m.user_id = (select auth.uid()) and m.ativo
     join laura.empresas e on e.id = a.empresa_id
-   where a.data between (now() at time zone e.fuso)::date - 1 and (now() at time zone e.fuso)::date + 7
-     and a.status <> 'cancelado'
+   where a.status <> 'cancelado'
+     and (a.data between (now() at time zone e.fuso)::date and (now() at time zone e.fuso)::date + 7
+          or (a.status = 'em_andamento' and a.aprovacao is not null and a.data >= (now() at time zone e.fuso)::date - 60))
 $$;
 
 -- Mesma função de 0005, com a trava do modo da equipe ao finalizar.
@@ -153,6 +158,54 @@ begin
   end if;
 end $$;
 
+-- Decisão do escritório, tudo ou nada: situação, valor e lembrete mudam juntos.
+--   aprovado  → libera o serviço (sem valor = sem cobrança, por exemplo garantia)
+--   recusado  → encerra sem serviço (com valor, a Laura retoma o orçamento em 3 dias)
+--   reabrir   → volta para o técnico mandar outro diagnóstico (defeito novo depois de aprovado)
+create function laura.decidir_orcamento(p_atendimento uuid, p_decisao text, p_valor_centavos integer default null, p_motivo text default null)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_empresa uuid;
+  v_fuso text;
+begin
+  if p_decisao is null or p_decisao not in ('aprovado', 'recusado', 'reabrir') then
+    raise exception 'Escolha se o cliente aprovou ou não.';
+  end if;
+  if p_valor_centavos is not null and (p_valor_centavos < 0 or p_valor_centavos > 10000000) then
+    raise exception 'Valor inválido.';
+  end if;
+
+  update laura.atendimentos a
+     set aprovacao = case when p_decisao = 'reabrir' then 'diagnostico' else p_decisao end,
+         orcamento_status = case
+           when p_decisao = 'aprovado' then 'aprovado'
+           when p_decisao = 'recusado' and p_valor_centavos > 0 then 'recusado' end,
+         orcamento_centavos = case when p_decisao = 'reabrir' then a.orcamento_centavos else p_valor_centavos end,
+         orcamento_motivo = nullif(left(trim(coalesce(p_motivo, '')), 300), ''),
+         orcamento_wa_id = case when p_decisao = 'reabrir' then null else a.orcamento_wa_id end,
+         valor_centavos = case when p_decisao = 'aprovado' then p_valor_centavos end
+   where a.id = p_atendimento
+     and laura.gere(a.empresa_id)
+     and a.status not in ('finalizado', 'cancelado', 'nao_compareceu')
+     and (case when p_decisao = 'reabrir' then a.aprovacao in ('aprovado', 'recusado')
+               else a.aprovacao in ('diagnostico', 'enviado') end)
+  returning a.empresa_id into v_empresa;
+  if v_empresa is null then
+    raise exception 'Este orçamento já foi decidido ou a visita já terminou. Atualize a página.';
+  end if;
+
+  update laura.lembretes l set status = 'cancelado'
+   where l.atendimento_id = p_atendimento and l.motivo = 'retomar_orcamento' and l.status = 'pendente';
+  if p_decisao = 'recusado' and p_valor_centavos > 0 then
+    select e.fuso into v_fuso from laura.empresas e where e.id = v_empresa;
+    insert into laura.lembretes (empresa_id, atendimento_id, destinatario, motivo, enviar_em)
+    values (v_empresa, p_atendimento, 'cliente', 'retomar_orcamento',
+            laura.dez_horas((now() at time zone v_fuso)::date + 3, v_fuso))
+    on conflict do nothing;
+  end if;
+end $$;
+
 -- A agenda do técnico usava o dia em UTC: depois das 21h, as visitas de hoje sumiam. Agora usa o fuso da empresa.
 create or replace function laura.meus_atendimentos()
 returns table (
@@ -167,12 +220,16 @@ language sql stable security definer set search_path = '' as $$
   join laura.empresas e on e.id = a.empresa_id
   join laura.clientes c on c.id = a.cliente_id
   left join laura.servicos s on s.id = a.servico_id
-  where a.data between (now() at time zone e.fuso)::date and (now() at time zone e.fuso)::date + 7
-    and a.status <> 'cancelado'
+  where a.status <> 'cancelado'
+    -- Visita aberta esperando orçamento, peça ou resposta continua na lista depois do dia marcado.
+    and (a.data between (now() at time zone e.fuso)::date and (now() at time zone e.fuso)::date + 7
+         or (a.status = 'em_andamento' and a.aprovacao is not null and a.data >= (now() at time zone e.fuso)::date - 60))
   order by a.data, a.periodo
 $$;
 
 revoke execute on function laura.registrar_diagnostico(uuid, text, text) from public;
 revoke execute on function laura.minhas_aprovacoes() from public;
+revoke execute on function laura.decidir_orcamento(uuid, text, integer, text) from public;
+grant execute on function laura.decidir_orcamento(uuid, text, integer, text) to authenticated, service_role;
 grant execute on function laura.registrar_diagnostico(uuid, text, text) to authenticated, service_role;
 grant execute on function laura.minhas_aprovacoes() to authenticated, service_role;

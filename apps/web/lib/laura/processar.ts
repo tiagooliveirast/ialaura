@@ -5,7 +5,7 @@ import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
 import { eMensagemDaMeta } from './filtros'
-import { aprovouPeloBotao, gravarAprovacao, orcamentoEsperandoCliente } from './orcamento-equipe'
+import { tratarRespostaDoOrcamento } from './orcamento-equipe'
 import { MAX_RESPOSTAS, pareceRobo } from './robo'
 
 type Evento = {
@@ -22,6 +22,7 @@ type Evento = {
       timestamp?: string
       text?: { body?: string }
       button?: { text?: string }
+      context?: { id?: string }
       interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }
       audio?: { id?: string; mime_type?: string; voice?: boolean }
       image?: { id?: string; mime_type?: string; caption?: string }
@@ -36,7 +37,7 @@ const AUDIO_FALHOU = 'Não consegui ouvir seu áudio direito. Pode me mandar de 
 
 const PASSOU_PARA_EQUIPE = 'Vou passar sua mensagem para a equipe. Alguém da empresa responde assim que puder.'
 
-const ORCAMENTO_APROVADO = 'Obrigado! Seu orçamento foi aprovado e a equipe já foi avisada para seguir com o conserto.'
+const ORCAMENTO_APROVADO = 'Obrigado! Orçamento aprovado. A equipe segue com o conserto.'
 
 /** Resposta de texto fixo, sem passar pelo modelo de IA. */
 async function responderFixo(
@@ -289,18 +290,17 @@ async function processarEvento(ev: Evento) {
     if ((count ?? 0) > 0) return
   }
 
-  // Orçamento enviado pela equipe e sem resposta: o botão aprova na hora; qualquer outra coisa quem negocia é a equipe.
-  const pendente = await orcamentoEsperandoCliente(sb, empresa.id, telefoneCliente)
-  if (pendente) {
-    const aprovou = aprovouPeloBotao(texto)
-    if (aprovou) {
-      await gravarAprovacao(sb, empresa.id, pendente)
-      await registrarAviso(empresa.id, conversa.id, 'O cliente aprovou o orçamento. O serviço foi liberado para o técnico.')
-    } else if (conversa.estado === 'ia') {
-      await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
-      await registrarAviso(empresa.id, conversa.id, 'Cliente com orçamento em aberto respondeu. A negociação é com a equipe.')
-    } else return
-    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, aprovou ? ORCAMENTO_APROVADO : PASSOU_PARA_EQUIPE)
+  // Orçamento enviado pela equipe: o botão aprova na hora; qualquer outra resposta quem negocia é a equipe.
+  const orcamento = await tratarRespostaDoOrcamento(sb, empresa.id, telefoneCliente, texto, mensagem.context?.id ?? null)
+  if (orcamento === 'aprovado') {
+    await registrarAviso(empresa.id, conversa.id, 'O cliente aprovou o orçamento. O serviço foi liberado para o técnico.')
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, ORCAMENTO_APROVADO)
+    return
+  }
+  if (orcamento === 'equipe' && conversa.estado === 'ia') {
+    await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
+    await registrarAviso(empresa.id, conversa.id, 'Cliente com orçamento em aberto respondeu. A negociação é com a equipe.')
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
     return
   }
 

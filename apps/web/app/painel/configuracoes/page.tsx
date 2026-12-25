@@ -136,7 +136,8 @@ export default async function Configuracoes({
         </label>
         <p className="fraco">
           Ligado, o técnico só informa o defeito e as peças. Você define o valor em Orçamentos, o cliente aprova pelo WhatsApp e o
-          técnico recebe a liberação. Desligado, o próprio técnico informa o valor ao finalizar.
+          técnico recebe a liberação. Desligado, o próprio técnico informa o valor ao finalizar. O
+          aviso de diagnóstico pronto vai para o WhatsApp do resumo do dia, mais abaixo.
         </p>
 
         <h2 className="secao">O que o técnico vê</h2>

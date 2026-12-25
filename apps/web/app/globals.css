@@ -1313,6 +1313,7 @@ a {
 
 .mapas {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   margin: 4px 0 0;
   font-weight: 600;
@@ -1357,4 +1358,15 @@ a {
 
 .mensagens .balao-sistema {
   padding-bottom: 20px;
+}
+
+.visita-descricao,
+.finalizar {
+  overflow-wrap: anywhere;
+}
+
+.orcamento-acoes {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
 }

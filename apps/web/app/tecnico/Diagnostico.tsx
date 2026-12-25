@@ -1,31 +1,28 @@
 'use client'
 
 import { useState } from 'react'
-import { enviarDiagnostico, encerrarVisita } from './acoes'
+import { AtualizarSozinho } from '@/components/AtualizarSozinho'
+import { BotaoEnviar } from '@/components/BotaoEnviar'
+import { encerrarVisita, enviarDiagnostico } from './acoes'
 
 export type Aprovacao = { aprovacao: string | null; diagnostico: string | null; pecas: string | null }
 
 /** Modo em que a assistência passa o orçamento: o técnico informa o defeito e espera a liberação. */
 export function Diagnostico({ id, atual }: { id: string; atual: Aprovacao }) {
-  const [enviando, setEnviando] = useState(false)
   const [corrigindo, setCorrigindo] = useState(false)
-  const travar = (e: React.FormEvent) => {
-    if (enviando) return e.preventDefault()
-    setEnviando(true)
-  }
+  const resumo = [atual.diagnostico, atual.pecas && `Peças: ${atual.pecas}`].filter(Boolean).join('. ')
 
   if (atual.aprovacao === 'aprovado' || atual.aprovacao === 'recusado') {
     const aprovado = atual.aprovacao === 'aprovado'
     return (
-      <form action={encerrarVisita} className="finalizar" onSubmit={travar}>
+      <form action={encerrarVisita} className="finalizar">
         <input type="hidden" name="id" value={id} />
         <p className="finalizar-titulo" role="status">
-          {aprovado ? 'Serviço aprovado. Pode fazer.' : 'Cliente não aprovou. Não faça o serviço.'}
+          {aprovado ? 'Serviço liberado. Pode fazer.' : 'Não faça o serviço. A assistência encerrou sem conserto.'}
         </p>
-        {atual.diagnostico && <p className="fraco">{[atual.diagnostico, atual.pecas && `Peças: ${atual.pecas}`].filter(Boolean).join('. ')}</p>}
-        <button className="botao" disabled={enviando}>
-          {enviando ? 'Enviando…' : aprovado ? 'Serviço feito e testado' : 'Encerrar a visita'}
-        </button>
+        {resumo && <p className="fraco">{resumo}</p>}
+        {aprovado && <p className="fraco">Apareceu outro defeito? Pare e fale com a assistência antes de continuar.</p>}
+        <BotaoEnviar>{aprovado ? 'Serviço feito e testado' : 'Encerrar a visita'}</BotaoEnviar>
       </form>
     )
   }
@@ -33,26 +30,29 @@ export function Diagnostico({ id, atual }: { id: string; atual: Aprovacao }) {
   if (atual.aprovacao && !corrigindo) {
     return (
       <div className="finalizar">
+        <AtualizarSozinho segundos={30} />
         <p className="finalizar-titulo" role="status">
           {atual.aprovacao === 'enviado' ? 'Orçamento com o cliente. Espere a resposta.' : 'Diagnóstico enviado. Espere a assistência liberar.'}
         </p>
-        <p className="fraco">{[atual.diagnostico, atual.pecas && `Peças: ${atual.pecas}`].filter(Boolean).join('. ')}</p>
-        <div className="visita-acoes">
-          <a className="botao botao-claro" href="/tecnico">
-            Ver se já liberou
-          </a>
-          {atual.aprovacao === 'diagnostico' && (
-            <button type="button" className="botao botao-claro" onClick={() => setCorrigindo(true)}>
-              Corrigir
-            </button>
-          )}
-        </div>
+        <p className="fraco">{resumo}</p>
+        <p className="fraco">Esta tela se atualiza sozinha.</p>
+        {atual.aprovacao === 'diagnostico' && (
+          <button type="button" className="botao botao-claro" onClick={() => setCorrigindo(true)}>
+            Corrigir o diagnóstico
+          </button>
+        )}
       </div>
     )
   }
 
   return (
-    <form action={enviarDiagnostico} className="finalizar" onSubmit={travar}>
+    <form
+      action={async (form) => {
+        await enviarDiagnostico(form)
+        setCorrigindo(false)
+      }}
+      className="finalizar"
+    >
       <input type="hidden" name="id" value={id} />
       <p className="finalizar-titulo">O que você encontrou?</p>
       <label className="campo">
@@ -64,9 +64,7 @@ export function Diagnostico({ id, atual }: { id: string; atual: Aprovacao }) {
         <textarea name="pecas" rows={2} maxLength={1000} defaultValue={atual.pecas ?? ''} />
       </label>
       <p className="fraco">Não fale valor nem prazo ao cliente. A assistência passa o orçamento e libera o serviço por aqui.</p>
-      <button className="botao" disabled={enviando}>
-        {enviando ? 'Enviando…' : 'Enviar para a assistência'}
-      </button>
+      <BotaoEnviar>Enviar para a assistência</BotaoEnviar>
     </form>
   )
 }

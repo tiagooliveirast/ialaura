@@ -37,6 +37,9 @@ begin
     if n > 0 then falhas := falhas || 'técnico aprova sozinho'::text; end if;
   exception when insufficient_privilege then null; end;
 
+  begin perform laura.decidir_orcamento(v, 'aprovado', 100, null); falhas := falhas || 'técnico decide o orçamento'::text;
+  exception when raise_exception then null; end;
+
   -- Outro técnico da mesma empresa
   perform set_config('request.jwt.claims', json_build_object('sub', uo, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', uo::text, true);
@@ -48,10 +51,22 @@ begin
   -- O escritório aprova; o técnico finaliza
   perform set_config('request.jwt.claims', json_build_object('sub', ud, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', ud::text, true);
-  update laura.atendimentos set aprovacao = 'aprovado' where id = v;
-  perform laura.registrar_orcamento(v, 'aprovado', 65000, null);
+  begin perform laura.decidir_orcamento(v, null, 65000, null); falhas := falhas || 'aceita decisão vazia'::text;
+  exception when raise_exception then null; end;
+  perform laura.decidir_orcamento(v, 'recusado', 65000, 'caro');
+  select count(*) into n from laura.lembretes where atendimento_id = v and motivo = 'retomar_orcamento' and status = 'pendente';
+  if n <> 1 then falhas := falhas || 'recusado com valor não agenda a retomada'::text; end if;
+  perform laura.decidir_orcamento(v, 'reabrir', null, null);
+  perform laura.decidir_orcamento(v, 'aprovado', 65000, null);
+  select count(*) into n from laura.lembretes where atendimento_id = v and motivo = 'retomar_orcamento' and status = 'pendente';
+  if n <> 0 then falhas := falhas || 'aprovado deixa a retomada pendente'::text; end if;
+  begin perform laura.decidir_orcamento(v, 'recusado', 1, null); falhas := falhas || 'decide duas vezes'::text;
+  exception when raise_exception then null; end;
+  update laura.atendimentos set data = data - 3 where id = v;
   perform set_config('request.jwt.claims', json_build_object('sub', ut, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', ut::text, true);
+  select count(*) into n from laura.meus_atendimentos() m where m.id = v;
+  if n <> 1 then falhas := falhas || 'visita aprovada dias depois some da agenda'::text; end if;
   begin perform laura.registrar_diagnostico(v, 'mudei', null); falhas := falhas || 'muda diagnóstico já aprovado'::text;
   exception when raise_exception then null; end;
   perform laura.atualizar_status(v, 'finalizado', null, null, null, null);
