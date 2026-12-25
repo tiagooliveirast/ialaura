@@ -1,5 +1,6 @@
 import { PERIODOS, ROTULO_PERIODO, type Periodo } from '@ialaura/shared'
 import type { supabaseAdmin } from '@/lib/supabase/admin'
+import { ehFeriadoNacional } from './feriados'
 
 type SupabaseClient = ReturnType<typeof supabaseAdmin>
 
@@ -7,16 +8,30 @@ export type Vaga = { data: string; periodo: Periodo; livres: number }
 
 export type DiasDeAtendimento = { sabado?: boolean; domingo?: boolean }
 
-/** Próximos dias a partir de hoje (AAAA-MM-DD), pulando sábado/domingo se a empresa não atende. */
+/** A empresa atende neste dia? Confere fim de semana e feriado nacional. */
+export function atendeNoDia(data: string, dias: DiasDeAtendimento = {}): boolean {
+  const semana = new Date(`${data}T12:00:00Z`).getUTCDay()
+  if (semana === 6 && dias.sabado === false) return false
+  if (semana === 0 && !dias.domingo) return false
+  return !ehFeriadoNacional(data)
+}
+
+/** O período de hoje ainda não começou? Outros dias sempre servem. Manhã começa às 8h e tarde às 13h. */
+export function periodoAindaServe(v: { data: string; periodo: Periodo }, hoje: string, hora: number): boolean {
+  return v.data > hoje || (v.data === hoje && hora < (v.periodo === 'manha' ? 8 : 13))
+}
+
+export function horaEm(fuso: string, agora = new Date()): number {
+  return Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: fuso }).format(agora))
+}
+
+/** Próximos dias de atendimento a partir de hoje (AAAA-MM-DD). */
 export function proximosDias(hoje: string, quantos: number, dias: DiasDeAtendimento = {}): string[] {
   const [a, m, d] = hoje.split('-').map(Number)
   const lista: string[] = []
-  for (let i = 0; lista.length < quantos && i < quantos * 2; i++) {
-    const dt = new Date(Date.UTC(a!, m! - 1, d! + i))
-    const semana = dt.getUTCDay()
-    if (semana === 6 && dias.sabado === false) continue
-    if (semana === 0 && !dias.domingo) continue
-    lista.push(dt.toISOString().slice(0, 10))
+  for (let i = 0; lista.length < quantos && i < quantos * 3; i++) {
+    const data = new Date(Date.UTC(a!, m! - 1, d! + i)).toISOString().slice(0, 10)
+    if (atendeNoDia(data, dias)) lista.push(data)
   }
   return lista
 }
