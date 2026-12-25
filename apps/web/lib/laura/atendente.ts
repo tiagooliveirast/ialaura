@@ -2,8 +2,9 @@ import { tecnicoUnico } from '@/lib/tecnico-unico'
 import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/shared'
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
+import { CORRIGE_PROMESSA, CORRIGE_REPETICAO, jaPediuDados, LEMBRETE_JA_PEDIU, pedeDadosDoAparelho, prometeVisita } from './conferir-resposta'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
-import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA } from './ia'
+import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA, type RespostaIA } from './ia'
 import { licoesAtivas, COMO_CLIENTES_ESCREVEM, SITUACOES_HUMANAS, type Licao } from './licoes'
 
 type SupabaseClient = ReturnType<typeof supabaseAdmin>
@@ -170,7 +171,7 @@ export function montarInstrucoes(
     'PARA MARCAR A VISITA',
     '- Pergunte qual é o aparelho e o que está acontecendo.',
     ...regrasDosDadosQueAjudam(perguntar as string[], c.perguntar_antes?.includes('foto') ?? false),
-    '- Ofereça até 3 horários da lista de vagas.',
+    '- Ofereça até 3 horários da lista de vagas, escritos como gente fala (por exemplo "segunda, 28/12, de manhã"), nunca no formato AAAA-MM-DD.',
     `- Peça nome e endereço com número e bairro${c.perguntar_antes?.includes('referencia') ? ' (e um ponto de referência, se tiver; não é obrigatório)' : ''}. Depois chame marcar_visita.`,
     '- Depois de marcar, confirme o dia e o período em uma frase.',
     '',
@@ -305,6 +306,18 @@ async function visitasDoCliente(sb: SupabaseClient, empresaId: string, telefone:
   return (data ?? []).map((a) => ({ id: a.id, codigo: a.id.slice(0, 8), data: a.data, periodo: a.periodo as Periodo, descricao: a.descricao }))
 }
 
+/** Técnico a caminho ou na casa do cliente: essa visita não entra na lista para mudar, mas existe. */
+async function tecnicoAtendendo(sb: SupabaseClient, empresaId: string, telefone: string): Promise<boolean> {
+  const { data } = await sb
+    .from('atendimentos')
+    .select('id, clientes!inner(telefone)')
+    .eq('empresa_id', empresaId)
+    .eq('clientes.telefone', telefone)
+    .in('status', ['a_caminho', 'em_andamento'])
+    .limit(1)
+  return (data ?? []).length > 0
+}
+
 type Executor = (nome: string, args: Record<string, unknown>, vagas: Vaga[], visitas: VisitaCliente[]) => Promise<{ resultado: string; acao?: string; atendimentoId?: string; humano?: boolean; imagem?: Imagem }>
 
 /** Laço da conversa com o modelo: até 3 rodadas de ferramenta. */
@@ -322,14 +335,19 @@ async function conversar(
     { role: 'system', content: sistema },
     ...turnos.map((t): MensagemIA => (t.autor === 'cliente' ? { role: 'user', content: t.texto } : { role: 'assistant', content: t.texto })),
   ]
+  const jaPediu = visitas.length === 0 && jaPediuDados(turnos)
+  if (jaPediu) mensagens.push({ role: 'system', content: LEMBRETE_JA_PEDIU })
 
   let passouParaHumano = false
   let atendimentoCriado: string | null = null
   const acoes: string[] = []
   const imagens: Imagem[] = []
 
-  for (let rodada = 0; rodada < 3; rodada++) {
-    const r = await perguntar(mensagens, FERRAMENTAS)
+  const temVisita = visitas.length > 0 || (telefone !== null && (await tecnicoAtendendo(sb, empresa.id, telefone)))
+  let promessas = 0
+  let repeticoes = 0
+
+  const registrarUso = async (r: RespostaIA) => {
     await sb.from('uso_ia').insert({
       empresa_id: empresa.id,
       conversa_id: conversaId,
@@ -338,9 +356,35 @@ async function conversar(
       tokens_saida: r.tokensSaida,
       custo_micro_usd: custoMicroUsd(r.tokensEntrada, r.tokensSaida),
     })
+  }
+
+  // Insistiu em dizer que marcou sem marcar: o cliente ficaria esperando um técnico que não vem.
+  const semMarcar = async (): Promise<ResultadoAtendente> => {
+    const e = await executar('passar_para_humano', { motivo: 'A visita não foi marcada pelo sistema. Marque com o cliente.' }, vagas, visitas)
+    if (e.acao) acoes.push(e.acao)
+    return { resposta: 'Vou passar para a equipe confirmar a sua visita, já já alguém te responde.', passouParaHumano: true, atendimentoCriado, acoes, imagens }
+  }
+
+  for (let rodada = 0; rodada < 3 + promessas + repeticoes; rodada++) {
+    const r = await perguntar(mensagens, FERRAMENTAS)
+    await registrarUso(r)
 
     const chamadas = r.mensagem.tool_calls ?? []
     if (chamadas.length === 0) {
+      const texto = r.mensagem.content?.trim() ?? ''
+      const nadaFeito = !atendimentoCriado && !passouParaHumano && acoes.length === 0
+      const prometeu = nadaFeito && prometeVisita(texto, temVisita)
+      if (prometeu && promessas < 2) {
+        promessas++
+        mensagens.push({ role: 'assistant', content: texto }, { role: 'system', content: CORRIGE_PROMESSA })
+        continue
+      }
+      if (prometeu) return semMarcar()
+      if (nadaFeito && jaPediu && repeticoes < 2 && pedeDadosDoAparelho(texto)) {
+        repeticoes++
+        mensagens.push({ role: 'assistant', content: texto }, { role: 'system', content: CORRIGE_REPETICAO })
+        continue
+      }
       return { resposta: r.mensagem.content?.trim() || null, passouParaHumano, atendimentoCriado, acoes, imagens }
     }
     mensagens.push({ role: 'assistant', content: r.mensagem.content, tool_calls: chamadas })
@@ -361,8 +405,17 @@ async function conversar(
     }
   }
 
+  // Gastou as rodadas em ferramentas: pede só o texto final, para o cliente nunca ficar sem resposta.
+  if (!passouParaHumano) {
+    const r = await perguntar(mensagens, [])
+    await registrarUso(r)
+    const texto = r.mensagem.content?.trim() || null
+    if (texto && !atendimentoCriado && acoes.length === 0 && prometeVisita(texto, temVisita)) return semMarcar()
+    return { resposta: texto, passouParaHumano, atendimentoCriado, acoes, imagens }
+  }
+
   return {
-    resposta: passouParaHumano ? 'Vou passar sua mensagem para a equipe, já já alguém te responde.' : null,
+    resposta: 'Vou passar sua mensagem para a equipe, já já alguém te responde.',
     passouParaHumano,
     atendimentoCriado,
     acoes,
