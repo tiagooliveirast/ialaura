@@ -125,13 +125,13 @@ export type VisitaCliente = { id: string; codigo: string; data: string; periodo:
 /** Marca, modelo, foto etc. ajudam o técnico, mas nunca podem travar a marcação da visita. */
 export function regrasDosDadosQueAjudam(perguntar: string[], pedirFoto: boolean): string[] {
   const pedidos = [
-    ...(perguntar.length ? [`pergunte: ${perguntar.join('; ')}`] : []),
+    ...(perguntar.length ? [`pergunte estes dados que o cliente ainda não contou: ${perguntar.map((p) => p.charAt(0).toLowerCase() + p.slice(1)).join('; ')}`] : []),
     ...(pedirFoto ? ['diga que, se for fácil, uma foto do aparelho ou da etiqueta ajuda o técnico'] : []),
   ]
   if (!pedidos.length) return []
   return [
     `- Antes de oferecer os horários, uma única vez e numa mensagem só, ${pedidos.join(' e ')}.`,
-    '- Esses dados ajudam, mas NÃO são obrigatórios. Leia a conversa: se você já pediu uma vez, não peça de novo, nem o que ficou faltando. Se o cliente respondeu só uma parte, não sabe, não tem ou mudou de assunto, siga em frente e ofereça os horários.',
+    '- Esses dados ajudam, mas NÃO são obrigatórios. Leia a conversa: se você já pediu uma vez, não peça de novo, nem o que ficou faltando. Se o cliente respondeu só uma parte, não sabe ou não tem, siga em frente e ofereça os horários. Se ele perguntou outra coisa, responda primeiro e depois siga.',
   ]
 }
 
@@ -147,7 +147,7 @@ export function montarInstrucoes(
   const c = lerConhecimento(empresa.conhecimento)
   const nome = c.nome_assistente || 'Laura'
   const onde = empresa.cidade ? ` em ${empresa.cidade}${empresa.uf ? `-${empresa.uf}` : ''}` : ''
-  const perguntar = (c.perguntar_antes ?? []).filter((k) => k !== 'foto').map((k) => PERGUNTAR_ANTES.find(([x]) => x === k)?.[1]).filter(Boolean)
+  const perguntar = (c.perguntar_antes ?? []).filter((k) => k !== 'foto' && k !== 'referencia').map((k) => PERGUNTAR_ANTES.find(([x]) => x === k)?.[1]).filter(Boolean)
   const transferir = (c.transferir_quando ?? []).map((k) => TRANSFERIR_QUANDO.find(([x]) => x === k)?.[1]).filter(Boolean)
 
   const partes = [
@@ -156,7 +156,7 @@ export function montarInstrucoes(
     '',
     'COMO ESCREVER',
     `- Tom: ${TOM[c.tom ?? 'proximo']}.`,
-    '- Mensagens curtas: no máximo três frases. Uma pergunta por vez.',
+    '- Mensagens curtas: no máximo três frases. Uma pergunta por vez (os dados do aparelho podem ir juntos).',
     c.emojis ? '- Pode usar um emoji de vez em quando, sem exagero.' : '- Não use emojis.',
     c.saudacao ? `- Na primeira mensagem da conversa, cumprimente assim (pode adaptar): "${c.saudacao}"` : '',
     '',
@@ -171,7 +171,7 @@ export function montarInstrucoes(
     '- Pergunte qual é o aparelho e o que está acontecendo.',
     ...regrasDosDadosQueAjudam(perguntar as string[], c.perguntar_antes?.includes('foto') ?? false),
     '- Ofereça até 3 horários da lista de vagas.',
-    '- Peça nome e endereço com número e bairro. Depois chame marcar_visita.',
+    `- Peça nome e endereço com número e bairro${c.perguntar_antes?.includes('referencia') ? ' (e um ponto de referência, se tiver; não é obrigatório)' : ''}. Depois chame marcar_visita.`,
     '- Depois de marcar, confirme o dia e o período em uma frase.',
     '',
     SITUACOES_HUMANAS,

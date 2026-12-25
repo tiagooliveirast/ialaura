@@ -6,7 +6,7 @@ import { regrasDosDadosQueAjudam } from './atendente'
 describe('dados que ajudam (marca, modelo, foto)', () => {
   it('pede uma vez só e nunca trava a marcação', () => {
     const t = regrasDosDadosQueAjudam(['Marca do aparelho'], true).join('\n')
-    expect(t).toContain('pergunte: Marca do aparelho e diga que')
+    expect(t).toContain('ainda não contou: marca do aparelho e diga que')
     expect(t).toContain('NÃO são obrigatórios')
     expect(t).toContain('não peça de novo')
   })
