@@ -10,6 +10,7 @@ import {
   type Periodo,
   type StatusAtendimento,
 } from '@ialaura/shared'
+import { enderecoDe, rotaDoDia } from '@/lib/rota'
 import { exigirMembro } from '@/lib/sessao'
 import { sair } from '../entrar/acoes'
 import { BotoesStatus } from './BotoesStatus'
@@ -68,24 +69,8 @@ export default async function Tecnico({ searchParams }: { searchParams: Promise<
     : { data: [] as Array<{ atendimento_id: string }> }
   const nFotos = new Map<string, number>()
   for (const f of fotos ?? []) nFotos.set(f.atendimento_id, (nFotos.get(f.atendimento_id) ?? 0) + 1)
-  const enderecoDe = (v: Visita) => [v.endereco, v.bairro, v.cidade].filter(Boolean).join(', ')
-  const deHoje = visitas.filter((v) => v.data === hoje && !['finalizado', 'cancelado'].includes(v.status) && enderecoDe(v))
-  const rota =
-    deHoje.length > 0
-      ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(
-          enderecoDe(deHoje[deHoje.length - 1]!),
-        )}${
-          deHoje.length > 1
-            ? `&waypoints=${encodeURIComponent(
-                deHoje
-                  .slice(0, -1)
-                  .map(enderecoDe)
-                  .join('|'),
-              )}`
-            : ''
-        }`
-      : null
   const hoje = hojeEm(empresa.fuso)
+  const rota = rotaDoDia(visitas, hoje)
 
   return (
     <>
@@ -128,8 +113,8 @@ export default async function Tecnico({ searchParams }: { searchParams: Promise<
         )}
 
         {rota && (
-          <a className="botao rota-dia" href={rota} target="_blank" rel="noopener noreferrer">
-            Abrir a rota de hoje no mapa ({deHoje.length} {deHoje.length === 1 ? 'visita' : 'visitas'})
+          <a className="botao rota-dia" href={rota.link} target="_blank" rel="noopener noreferrer">
+            Abrir a rota de hoje no mapa ({rota.paradas} {rota.paradas === 1 ? 'visita' : 'visitas'})
           </a>
         )}
         <p className="fraco">Ao tocar nos botões, a posição do celular é registrada para a empresa acompanhar as visitas.</p>
