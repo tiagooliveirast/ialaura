@@ -47,7 +47,15 @@ async function responderFixo(
   para: string,
   conteudo: string,
 ) {
-  const waId = await enviarTexto(phoneNumberId, para, conteudo)
+  let waId: string | null
+  try {
+    waId = await enviarTexto(phoneNumberId, para, conteudo)
+  } catch (e) {
+    // O estado já mudou (equipe assumiu ou orçamento aprovado): repetir o evento faria a Laura responder fora de hora.
+    console.error('laura: resposta fixa falhou', e instanceof Error ? e.message : e)
+    await registrarAviso(empresaId, conversaId, `Não consegui mandar esta mensagem ao cliente: ${conteudo}`)
+    return
+  }
   await sb
     .from('mensagens')
     .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'ia', wa_message_id: waId, tipo: 'text', conteudo })
@@ -55,9 +63,10 @@ async function responderFixo(
 
 /** Linha interna da conversa: aparece para a equipe, não vai para o cliente nem para o modelo de IA. */
 async function registrarAviso(empresaId: string, conversaId: string, conteudo: string) {
-  await supabaseAdmin()
+  const { error } = await supabaseAdmin()
     .from('mensagens')
     .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'sistema', tipo: 'aviso', conteudo })
+  if (error) console.error('laura: aviso interno não gravado', error.message)
 }
 
 /** Por que a Laura deve parar nesta conversa, em palavras da equipe. Null = pode responder. */
@@ -275,6 +284,7 @@ async function processarEvento(ev: Evento) {
       .from('mensagens')
       .select('id', { count: 'exact', head: true })
       .eq('conversa_id', conversa.id)
+      .neq('autor', 'sistema')
       .gt('criado_em', original.criado_em)
     if ((count ?? 0) > 0) return
   }

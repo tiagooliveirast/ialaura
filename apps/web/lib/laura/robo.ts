@@ -46,19 +46,26 @@ const REPETICOES = 4
  * `mensagens` em ordem, da mais antiga para a mais nova, já a partir da última vez que a conversa mudou de mãos.
  */
 export function pareceRobo(mensagens: MensagemCurta[]): boolean {
-  const seguidas: string[] = [] // da mais nova para a mais antiga, uma por resposta da Laura
-  let houveResposta = true
+  // Blocos do cliente entre uma resposta da Laura e outra, do mais novo para o mais antigo.
+  const blocos: string[][] = []
+  let novo = true
   for (const m of [...mensagens].reverse()) {
-    if (m.autor === 'ia') houveResposta = true
+    if (m.autor === 'ia') novo = true
     else if (m.autor === 'cliente') {
       if ((m.tipo ?? 'text') !== 'text' || !m.conteudo) break
-      if (houveResposta) seguidas.push(m.conteudo)
-      houveResposta = false
+      if (novo) {
+        if (blocos.length === REPETICOES) break
+        blocos.push([])
+      }
+      blocos.at(-1)!.push(m.conteudo)
+      novo = false
     } else break
-    if (seguidas.length === REPETICOES) break
   }
-  const automatica = (t: string | undefined) => !!t && FRASES_DE_ROBO.some((r) => r.test(t))
-  if (automatica(seguidas[0]) && automatica(seguidas[1])) return true
-  if (seguidas.length < REPETICOES || seguidas.some((t) => palavras(t).size < 7)) return false
-  return seguidas.every((t, i) => i === 0 || parecenca(t, seguidas[i - 1]!) >= 0.7)
+  const automatica = (t: string) => FRASES_DE_ROBO.some((r) => r.test(t))
+  // Bloco com uma mensagem de gente no meio é gente, mesmo que o WhatsApp dela também responda sozinho.
+  const soAutomatica = (bl: string[] | undefined) => !!bl && bl.every(automatica)
+  if (soAutomatica(blocos[0]) && soAutomatica(blocos[1])) return true
+  if (blocos.length < REPETICOES || blocos.flat().some((t) => palavras(t).size < 7)) return false
+  const modelo = blocos[0]![0]!
+  return blocos.flat().every((t) => parecenca(t, modelo) >= 0.7)
 }

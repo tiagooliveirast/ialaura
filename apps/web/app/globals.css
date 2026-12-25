@@ -1354,3 +1354,7 @@ a {
 .texto-legal li {
   margin-bottom: 6px;
 }
+
+.mensagens .balao-sistema {
+  padding-bottom: 20px;
+}

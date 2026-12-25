@@ -108,6 +108,7 @@ export async function sugerirLicoes(sb: SupabaseClient, limiteConversas = 30): P
       .from('mensagens')
       .select('autor, conteudo, criado_em')
       .eq('conversa_id', conversaId)
+      .neq('autor', 'sistema')
       .order('criado_em', { ascending: false })
       .limit(40)
     const historico = ((msgs ?? []) as Mensagem[]).reverse().filter((m) => m.conteudo)

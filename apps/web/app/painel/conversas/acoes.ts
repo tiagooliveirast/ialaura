@@ -20,7 +20,7 @@ export async function mudarEstado(form: FormData) {
     // Marca a troca de mãos: a Laura recomeça a análise da conversa daqui. RLS confere a empresa.
     const { data: conversa } = await sb.from('conversas').select('empresa_id').eq('id', id).maybeSingle<{ empresa_id: string }>()
     if (conversa) {
-      await sb.from('mensagens').insert({
+      const { error: erroLinha } = await sb.from('mensagens').insert({
         empresa_id: conversa.empresa_id,
         conversa_id: id,
         direcao: 'saida',
@@ -28,6 +28,7 @@ export async function mudarEstado(form: FormData) {
         tipo: 'aviso',
         conteudo: `${membro.nome} devolveu a conversa para a Laura.`,
       })
+      if (erroLinha) redirect(comErro(`/painel/conversas/${id}`, `A conversa voltou para a Laura, mas o registro falhou: ${erroLinha.message}`))
     }
   }
   revalidatePath(`/painel/conversas/${id}`)
