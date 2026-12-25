@@ -90,7 +90,7 @@ const FERRAMENTAS: Ferramenta[] = [
     function: {
       name: 'desmarcar_visita',
       description:
-        'Desmarca uma visita que o cliente já tem marcada. Use quando o cliente pedir para cancelar, ou quando ele não puder agora e preferir remarcar depois (por exemplo luto, doença, viagem). Antes, confirme com o cliente.',
+        'Desmarca uma visita que o cliente já tem marcada. Use quando o cliente pedir para cancelar, ou quando ele não puder agora e preferir remarcar depois (por exemplo luto, doença, viagem). Se o pedido estiver claro, não peça confirmação; na dúvida, pergunte.',
       parameters: {
         type: 'object',
         properties: {

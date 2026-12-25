@@ -22,7 +22,13 @@ export async function baixarMidia(mediaId: string): Promise<{ dados: Blob; tipo:
 }
 
 const CONTEXTO_AUDIO =
-  'Cliente brasileiro falando com uma assistência técnica pelo WhatsApp: geladeira, freezer, máquina de lavar, fogão, ar-condicionado, Consul, Brastemp, Electrolux; marcar, remarcar ou cancelar visita, taxa, orçamento, gostei, não gostei do atendimento.'
+  'Geladeira, freezer, máquina de lavar, lava e seca, fogão, cooktop, ar-condicionado, Consul, Brastemp, Electrolux, visita, técnico, orçamento, atendimento.'
+
+/** Lista solta com quatro ou mais palavras seguidas do nosso vocabulário, na mesma ordem. */
+export function ehEcoDoContexto(texto: string): boolean {
+  const itens = (t: string) => t.toLowerCase().split(/[,.]/).map((x) => x.trim()).filter(Boolean)
+  return itens(texto).length >= 4 && itens(CONTEXTO_AUDIO).join('|').includes(itens(texto).join('|'))
+}
 
 export async function transcreverAudio(mediaId: string): Promise<Transcricao> {
   const chave = process.env.OPENAI_API_KEY
@@ -50,6 +56,9 @@ export async function transcreverAudio(mediaId: string): Promise<Transcricao> {
     error?: { message?: string }
   }
   if (!resp.ok || typeof r.text !== 'string') throw new Error(`OpenAI não transcreveu (${resp.status}): ${r.error?.message ?? 'sem detalhe'}`)
+
+  // Áudio mudo pode voltar como eco do vocabulário acima: trata como áudio que não deu para ouvir.
+  if (ehEcoDoContexto(r.text)) throw new Error('Áudio sem fala reconhecível.')
 
   const entrada = r.usage?.input_tokens ?? 0
   const saida = r.usage?.output_tokens ?? 0

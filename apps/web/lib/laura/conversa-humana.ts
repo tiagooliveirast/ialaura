@@ -15,12 +15,29 @@ export const CONVERSAR_E_VENDER = [
   '- Insista no máximo uma vez. Nunca invente promoção, urgência, vaga acabando ou elogio de cliente. Um "não" bem recebido faz o cliente voltar.',
 ].join('\n')
 
-const RECLAMOU =
-  /não (gost|cur)(ei|o|ou|ando)|(atendimento|serviço).{0,20}(ruim|péssim|horríve|fraco|frio|mal)|mal atendid|péssim|horríve|decepcion|insatisfeit|reclama(r|ção|ndo)|falta de (respeito|educação|atenção)|descaso|que (demora|absurdo)|demora(ndo)? (muito|demais|para (me )?responder)|robô|robotizad|gross(a|eria)/i
-const QUER_CANCELAR = /cancel|desmarc|desist|não (quero|vou querer|preciso) mais/i
-const ACHOU_CARO = /\bcar[oa]s?\b|desconto|mais barato|mais em conta|puxado|salgado|sem cobrar|não (cobra|cobram) (a )?visita|visita grátis|outr[ao]s? (empresa|técnico|lugar).{0,30}(cobra|faz)/i
-/** Pergunta sobre o motivo, já feita pela Laura. */
-const PERGUNTOU_MOTIVO = /(aconteceu|motivo|faltou|incomodou|pesou|remarcar|outro dia|outro horário)[^?]*\?/i
+// Tudo comparado sem acento e em minúsculas: cliente escreve "nao gostei", "pessimo".
+const RUIM = '\\b(ruim|pessim|horrive|fraco|frio|mal\\b|robotizad|grosseir|demorad)'
+const ATENDIMENTO = '\\b(atendimento|atendente|atendid[oa]|voces|empresa|tecnico|servico de voces|resposta)\\b'
+const RECLAMOU = new RegExp(
+  [
+    `nao (gostei|curti|estou gostando|to gostando)`,
+    `${ATENDIMENTO}(?!.{0,25}\\b(barulho|cheiro)\\b).{0,25}${RUIM}`,
+    `${RUIM}.{0,12}${ATENDIMENTO}`,
+    `mal atendid`, `decepcion`, `insatisfeit`, `reclama(r|cao|ndo)\\b`, `falta de (respeito|educacao|atencao)`, `descaso`,
+    `que (demora|absurdo)`, `demora(m|ndo)? (muito |demais )?(para|pra|a) (me )?(responder|atender)`,
+    `(tecnico|ninguem|voces) nao (veio|vieram|apareceu|apareceram)`, `(parece|falando com|falar com) (um )?robo\\b`,
+  ].join('|'),
+)
+const NAO_QUER_CANCELAR = /\b(nao|nem|sem) (quero |vou |precisa |precisar |vamos )?(cancel|desmarc|desist)/
+const QUER_CANCELAR = /\b(cancel|desmarc|desist)|nao (quero|vou querer|preciso|precisa|precisam)( vir)? mais\b(?! (de|do|da|foto|informa))|nao precisa(m)? vir\b/
+const ACHOU_CARO = /\b(achei|ta|esta|muito|meio|ficou|e) (muito |meio |bem )?car[oa]\b|\bdesconto|mais barato|mais em conta|puxado|salgado|visita gratis|sem cobrar|outr[ao]s? (empresa|tecnico|lugar).{0,30}cobra/
+// Segurança e luto têm regra própria em SITUAÇÕES HUMANAS e vêm antes de tudo.
+const RISCO_OU_LUTO = /vaza(ndo|mento)? .{0,6}gas|cheiro (de|a) (gas|queimado)|faisca|fumaca|choque|pegando fogo|pegou fogo|falec|morreu|velorio|enterro|luto\b/
+
+const simples = (t: string) =>
+  t.replace(/\[O que aparece na foto:[^\]]*\]/g, '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+const querCancelar = (t: string) => QUER_CANCELAR.test(t) && !NAO_QUER_CANCELAR.test(t)
 
 /** O que o cliente mandou depois da última resposta da Laura. */
 function falaAtual(turnos: readonly Turno[]): { fala: string; antes: Turno[] } {
@@ -31,28 +48,31 @@ function falaAtual(turnos: readonly Turno[]): { fala: string; antes: Turno[] } {
 
 /** Lembrete para o momento da conversa. Null = nenhum cuidado especial. */
 export function lembreteDoMomento(turnos: readonly Turno[], temVisita: boolean): string | null {
-  const { fala, antes } = falaAtual(turnos)
-  if (!fala) return null
-  const cancelar = temVisita && QUER_CANCELAR.test(fala)
-  const ultima = antes.at(-1)?.texto ?? ''
-  const pediuAntes = temVisita && antes.slice(-3).some((t) => t.autor === 'cliente' && QUER_CANCELAR.test(t.texto))
-  const jaPerguntou = pediuAntes && PERGUNTOU_MOTIVO.test(ultima)
+  const { fala: original, antes } = falaAtual(turnos)
+  const fala = simples(original)
+  if (!fala || RISCO_OU_LUTO.test(fala)) return null
+  const cancelar = temVisita && querCancelar(fala)
+  // Pediu para cancelar na fala anterior e a Laura respondeu perguntando: agora é a resposta dele.
+  const i = antes.length - 1
+  const falaAnterior = antes[i]?.autor === 'laura' ? simples(falaAtual(antes.slice(0, i)).fala) : ''
+  const jaPerguntou = temVisita && querCancelar(falaAnterior) && antes[i]!.texto.includes('?')
 
   if (RECLAMOU.test(fala)) {
     return [
       'MOMENTO: o cliente está reclamando ou decepcionado. Nesta resposta:',
-      cancelar || pediuAntes ? '1. Ele quer cancelar: chame desmarcar_visita agora, sem tentar convencer, e guarde a reclamação no motivo.' : '1. Não ofereça horário nem venda nada agora.',
+      cancelar || (jaPerguntou && !NAO_QUER_CANCELAR.test(fala)) ? '1. Ele quer cancelar: chame desmarcar_visita agora, sem tentar convencer, e guarde a reclamação no motivo.' : '1. Não ofereça horário nem venda nada agora.',
       '2. Chame também passar_para_humano, com a reclamação no motivo: alguém da equipe precisa falar com ele.',
-      '3. Escreva como uma pessoa que se importa: peça desculpa de verdade citando o que o incomodou, sem se justificar; pergunte com interesse o que aconteceu; diga que o responsável vai ler e falar com ele. Não use "estou à disposição".',
+      '3. Escreva como uma pessoa que se importa: peça desculpa de verdade citando o que o incomodou, sem se justificar; peça para ele contar o que aconteceu e diga que o responsável vai ler e responder por aqui. Não use "estou à disposição".',
     ].join('\n')
   }
   if (jaPerguntou) {
-    return 'MOMENTO: o cliente pediu para cancelar e você já perguntou o motivo. Se ele não aceitou outro horário, chame desmarcar_visita agora, com o motivo que ele deu. Não pergunte de novo e não insista. Responda ao motivo dele com carinho e deixe a porta aberta, sem frase pronta.'
+    return 'MOMENTO: o cliente pediu para cancelar e você já perguntou o motivo. Se ele aceitou outro dia ou horário, remarque com remarcar_visita. Senão, chame desmarcar_visita agora, com o motivo que ele deu. Não pergunte de novo e não insista. Responda ao motivo dele com carinho e deixe a porta aberta, sem frase pronta.'
   }
   if (cancelar) {
     return 'MOMENTO: o cliente quer cancelar. Se ele já contou o motivo ou já resolveu o problema, chame desmarcar_visita agora e responda ao motivo dele. Se não contou, antes de cancelar diga que tudo bem e pergunte, com interesse e uma vez só, o que aconteceu; se o problema for o dia ou o horário, ofereça outro. Uma pergunta só, curta e sem pressão.'
   }
-  if (ACHOU_CARO.test(fala)) {
+  // Orçamento recusado tem regra própria (não insistir).
+  if (ACHOU_CARO.test(fala) && !/\bagora nao\b/.test(fala)) {
     return 'MOMENTO: o cliente está pesando o preço. Mostre que entende, sem se defender. Explique em uma ou duas frases o que ele recebe pelo valor, usando só as condições desta empresa (deslocamento até a casa dele, avaliação do técnico, abatimento, garantia). Não dê desconto, não fale mal de concorrente e não invente nada. Termine com uma pergunta fácil para seguir.'
   }
   if (antes.length === 0) {
