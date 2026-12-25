@@ -130,7 +130,7 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
   const realizadas = mes.filter((v) => v.status === 'finalizado')
   const comValor = realizadas.filter((v) => (v.valor_centavos ?? 0) > 0)
   const ticketLaura = comValor.length ? Math.round(comValor.reduce((t, v) => t + (v.valor_centavos ?? 0), 0) / comValor.length) : null
-  const ticket = dinheiro.valorMedio ?? ticketLaura
+  const ticket = dinheiro?.valorMedio ?? ticketLaura
   const consertos = mes.filter((v) => v.orcamento_status === 'aprovado' || v.orcamento_status === 'recuperado').length
   const notasNps = (notas.data ?? []) as Array<{ nota_nps: number }>
   const recomendam = notasNps.length ? Math.round((10 * notasNps.filter((n) => n.nota_nps >= 9).length) / notasNps.length) : null
@@ -148,7 +148,9 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
       titulo: 'Dinheiro do mês',
       origem: 'Helô',
       tipo: 'numeros',
-      numeros: mostrarValores
+      numeros: mostrarValores && !dinheiro
+        ? [{ rotulo: 'Não consegui ler o financeiro da Helô', valor: '–', nota: 'Atualize a página em alguns minutos' }]
+        : mostrarValores && dinheiro
         ? [
             { rotulo: 'Dinheiro que entrou', valor: reais(dinheiro.entrou), destaque: true },
             { rotulo: 'Sobrou no mês', valor: reais(dinheiro.sobrou), alerta: dinheiro.sobrou < 0 },
@@ -169,7 +171,7 @@ export default async function Dono({ searchParams }: { searchParams: Promise<{ t
           ]
         : [{ rotulo: 'Valores escondidos na TV', valor: '–', nota: 'Ligue em Configurações para mostrar' }],
       meta:
-        mostrarValores && helo.metaLucro
+        mostrarValores && dinheiro && helo.metaLucro
           ? { rotulo: 'Meta de lucro do mês', atual: Math.max(0, dinheiro.sobrou), alvo: helo.metaLucro, texto: `${reais(Math.max(0, dinheiro.sobrou))} de ${reais(helo.metaLucro)}` }
           : undefined,
     },

@@ -59,8 +59,8 @@ export function fimDoMes(data: string): string {
   return new Date(Date.UTC(a!, m!, 0)).toISOString().slice(0, 10)
 }
 
-/** Dinheiro do mês pela Helô, do primeiro ao último dia: lançamento de outro mês não entra. */
-export async function dinheiroDoMes(userId: string, inicioMes: string): Promise<DinheiroHelo> {
+/** Dinheiro do mês pela Helô, do primeiro ao último dia: lançamento de outro mês não entra. Null = não deu para ler. */
+export async function dinheiroDoMes(userId: string, inicioMes: string): Promise<DinheiroHelo | null> {
   const sb = supabaseAdminHelo()
   const fim = fimDoMes(inicioMes)
   const [lancamentos, custos] = await Promise.all([
@@ -81,7 +81,10 @@ export async function dinheiroDoMes(userId: string, inicioMes: string): Promise<
   ])
   // Sem os dois lados da conta o lucro sairia errado: melhor avisar do que mostrar número falso.
   const erro = lancamentos.error ?? custos.error
-  if (erro) throw new Error(`Não foi possível ler o financeiro da Helô: ${erro.message}`)
+  if (erro) {
+    console.error('dono: não foi possível ler o financeiro da Helô', erro.message)
+    return null
+  }
   return somarDinheiro(
     (lancamentos.data ?? []) as Lancamento[],
     ((custos.data ?? []) as Array<{ cost_amount: unknown }>).map((c) => c.cost_amount),
