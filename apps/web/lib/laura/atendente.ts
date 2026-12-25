@@ -3,6 +3,7 @@ import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
 import { CORRIGE_PROMESSA, CORRIGE_REPETICAO, jaPediuDados, LEMBRETE_JA_PEDIU, pedeDadosDoAparelho, prometeVisita } from './conferir-resposta'
+import { comExplicacao, explicacaoDaVisita, jaExplicou, ofereceHorario, voltaDeAviso } from './explicacao-visita'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
 import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA, type RespostaIA } from './ia'
 import { licoesAtivas, COMO_CLIENTES_ESCREVEM, SITUACOES_HUMANAS, type Licao } from './licoes'
@@ -172,6 +173,10 @@ export function montarInstrucoes(
     '- Pergunte qual é o aparelho e o que está acontecendo.',
     ...regrasDosDadosQueAjudam(perguntar as string[], c.perguntar_antes?.includes('foto') ?? false),
     '- Ofereça até 3 horários da lista de vagas, escritos como gente fala (por exemplo "segunda, 28/12, de manhã"), nunca no formato AAAA-MM-DD.',
+    explicacaoDaVisita(empresa.valor_visita_centavos, c)
+      ? '- Quando você oferece os horários, o sistema acrescenta sozinho a explicação de como a visita funciona e quanto custa. Não escreva essa explicação por conta própria; se o cliente perguntar, responda normalmente.'
+      : '',
+    '- Lembre do horário que o cliente já escolheu. Se ele fizer uma pergunta no meio, responda e peça só o que ainda falta; não ofereça os horários de novo.',
     `- Peça nome e endereço com número e bairro${c.perguntar_antes?.includes('referencia') ? ' (e um ponto de referência, se tiver; não é obrigatório)' : ''}. Depois chame marcar_visita.`,
     '- Depois de marcar, confirme o dia e o período em uma frase.',
     '',
@@ -344,6 +349,14 @@ async function conversar(
   const imagens: Imagem[] = []
 
   const temVisita = visitas.length > 0 || (telefone !== null && (await tecnicoAtendendo(sb, empresa.id, telefone)))
+  const explicacao = temVisita || voltaDeAviso(turnos) ? null : explicacaoDaVisita(empresa.valor_visita_centavos, lerConhecimento(empresa.conhecimento))
+  const faltaExplicar =
+    explicacao !== null && !jaExplicou(turnos.filter((t) => t.autor === 'laura').map((t) => t.texto), explicacao, empresa.valor_visita_centavos)
+  /** Horário oferecido sem dizer como funciona a visita: a explicação entra na mesma mensagem. */
+  const completar = (texto: string | null) =>
+    texto && explicacao && faltaExplicar && ofereceHorario(texto, vagas) && !jaExplicou([texto], explicacao, empresa.valor_visita_centavos)
+      ? comExplicacao(texto, explicacao)
+      : texto
   let promessas = 0
   let repeticoes = 0
 
@@ -385,7 +398,7 @@ async function conversar(
         mensagens.push({ role: 'assistant', content: texto }, { role: 'system', content: CORRIGE_REPETICAO })
         continue
       }
-      return { resposta: r.mensagem.content?.trim() || null, passouParaHumano, atendimentoCriado, acoes, imagens }
+      return { resposta: nadaFeito ? completar(texto || null) : texto || null, passouParaHumano, atendimentoCriado, acoes, imagens }
     }
     mensagens.push({ role: 'assistant', content: r.mensagem.content, tool_calls: chamadas })
 
@@ -395,6 +408,13 @@ async function conversar(
         args = JSON.parse(chamada.function.arguments || '{}')
       } catch {
         // argumento inválido: o executor responde com erro para o modelo corrigir
+      }
+      if (chamada.function.name === 'marcar_visita' && explicacao && faltaExplicar) {
+        const vaga = vagas.find((v) => v.data === args.data && v.periodo === args.periodo)
+        // O cliente ainda não sabe quanto custa nem como funciona: explica e só marca depois do "pode".
+        if (vaga) {
+          return { resposta: `${explicacao}\n\nPosso marcar para ${descreverVaga(vaga)}?`, passouParaHumano, atendimentoCriado, acoes, imagens }
+        }
       }
       const e = await executar(chamada.function.name, args, vagas, visitas)
       if (e.humano) passouParaHumano = true
@@ -411,7 +431,7 @@ async function conversar(
     await registrarUso(r)
     const texto = r.mensagem.content?.trim() || null
     if (texto && !atendimentoCriado && acoes.length === 0 && prometeVisita(texto, temVisita)) return semMarcar()
-    return { resposta: texto, passouParaHumano, atendimentoCriado, acoes, imagens }
+    return { resposta: atendimentoCriado || acoes.length ? texto : completar(texto), passouParaHumano, atendimentoCriado, acoes, imagens }
   }
 
   return {

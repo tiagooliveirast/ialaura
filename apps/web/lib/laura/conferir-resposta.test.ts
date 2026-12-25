@@ -21,7 +21,7 @@ const sb = { from: () => consulta } as never
 const empresa = { id: 'e', nome: 'Teste', cidade: 'Salvador', uf: 'BA', fuso: 'America/Bahia', valor_visita_centavos: 5000, conhecimento: { perguntar_antes: ['marca', 'modelo', 'foto'] } } as never
 const conversa: Turno[] = [
   { autor: 'cliente', texto: 'minha geladeira parou de gelar' },
-  { autor: 'laura', texto: 'Qual a marca e o modelo dela?' },
+  { autor: 'laura', texto: 'A taxa da visita é R$ 50. Qual a marca e o modelo dela?' },
   { autor: 'cliente', texto: 'Cônsul' },
 ]
 
@@ -91,5 +91,27 @@ describe('trava na conversa', () => {
     const r = await simular(sb, empresa, conversa)
     expect(r.acoes).toHaveLength(1)
     expect(r.resposta).toBe('Visita marcada para segunda de manhã.')
+  })
+  const semTaxa: Turno[] = [{ autor: 'cliente', texto: 'geladeira parou, sou Maria, Rua A, 10, segunda de manhã' }]
+  it('horário oferecido sai com a explicação da visita, uma vez só', async () => {
+    respostas.push({ content: 'Obrigado! Tenho segunda, 28/12, de manhã. Serve?' })
+    const r1 = (await simular(sb, empresa, semTaxa)).resposta!
+    expect(r1).toMatch(/^Obrigado!\n\nFunciona assim: .*R\$\s50,00.*\n\nTenho segunda/s)
+    respostas.push({ content: 'Tenho segunda, 28/12, de manhã.' })
+    const r2 = await simular(sb, empresa, [...semTaxa, { autor: 'laura', texto: r1 }, { autor: 'cliente', texto: 'quais horários?' }])
+    expect(r2.resposta).toBe('Tenho segunda, 28/12, de manhã.')
+  })
+  it('não marca antes de explicar; marca depois do "pode"', async () => {
+    respostas.push(marcar)
+    const r1 = await simular(sb, empresa, semTaxa)
+    expect(r1.acoes).toEqual([])
+    expect(r1.resposta).toContain('Posso marcar para segunda-feira')
+    respostas.push(marcar, { content: 'Visita marcada.' })
+    const r2 = await simular(sb, empresa, [...semTaxa, { autor: 'laura', texto: r1.resposta! }, { autor: 'cliente', texto: 'pode' }])
+    expect(r2.acoes).toHaveLength(1)
+  })
+  it('quem volta de orçamento ou manutenção não ouve a regra da primeira visita', async () => {
+    respostas.push(marcar, { content: 'Visita marcada.' })
+    expect((await simular(sb, empresa, [{ autor: 'cliente', texto: 'Quero agendar' }])).acoes).toHaveLength(1)
   })
 })

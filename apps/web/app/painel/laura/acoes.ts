@@ -65,6 +65,7 @@ export async function salvarTreinamento(form: FormData) {
     marcas: t(form, 'marcas', 1000),
     nao_atende: t(form, 'nao_atende', 1000),
     visita_descontada: form.get('visita_descontada') === 'on',
+    explicacao_visita: t(form, 'explicacao_visita', 700),
     taxa_regiao: t(form, 'taxa_regiao', 1000),
     prazo: t(form, 'prazo', 300),
     urgencia: t(form, 'urgencia', 500),
