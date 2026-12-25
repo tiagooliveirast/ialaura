@@ -5,6 +5,7 @@ import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
 import { eMensagemDaMeta } from './filtros'
+import { aprovouPeloBotao, gravarAprovacao, orcamentoEsperandoCliente } from './orcamento-equipe'
 import { MAX_RESPOSTAS, pareceRobo } from './robo'
 
 type Evento = {
@@ -34,6 +35,23 @@ const SEM_TEXTO =
 const AUDIO_FALHOU = 'Não consegui ouvir seu áudio direito. Pode me mandar de novo ou escrever em poucas palavras?'
 
 const PASSOU_PARA_EQUIPE = 'Vou passar sua mensagem para a equipe. Alguém da empresa responde assim que puder.'
+
+const ORCAMENTO_APROVADO = 'Obrigado! Seu orçamento foi aprovado e a equipe já foi avisada para seguir com o conserto.'
+
+/** Resposta de texto fixo, sem passar pelo modelo de IA. */
+async function responderFixo(
+  sb: ReturnType<typeof supabaseAdmin>,
+  empresaId: string,
+  conversaId: string,
+  phoneNumberId: string,
+  para: string,
+  conteudo: string,
+) {
+  const waId = await enviarTexto(phoneNumberId, para, conteudo)
+  await sb
+    .from('mensagens')
+    .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'ia', wa_message_id: waId, tipo: 'text', conteudo })
+}
 
 /** Linha interna da conversa: aparece para a equipe, não vai para o cliente nem para o modelo de IA. */
 async function registrarAviso(empresaId: string, conversaId: string, conteudo: string) {
@@ -261,6 +279,21 @@ async function processarEvento(ev: Evento) {
     if ((count ?? 0) > 0) return
   }
 
+  // Orçamento enviado pela equipe e sem resposta: o botão aprova na hora; qualquer outra coisa quem negocia é a equipe.
+  const pendente = await orcamentoEsperandoCliente(sb, empresa.id, telefoneCliente)
+  if (pendente) {
+    const aprovou = aprovouPeloBotao(texto)
+    if (aprovou) {
+      await gravarAprovacao(sb, empresa.id, pendente)
+      await registrarAviso(empresa.id, conversa.id, 'O cliente aprovou o orçamento. O serviço foi liberado para o técnico.')
+    } else if (conversa.estado === 'ia') {
+      await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
+      await registrarAviso(empresa.id, conversa.id, 'Cliente com orçamento em aberto respondeu. A negociação é com a equipe.')
+    } else return
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, aprovou ? ORCAMENTO_APROVADO : PASSOU_PARA_EQUIPE)
+    return
+  }
+
   if (conversa.estado !== 'ia') return
 
   // Cliente costuma mandar várias mensagens curtas seguidas ("Oi", "Bom dia", e depois o problema).
@@ -273,16 +306,7 @@ async function processarEvento(ev: Evento) {
     const { error: erroEstado } = await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
     if (erroEstado) throw new Error(`Não foi possível passar a conversa para a equipe: ${erroEstado.message}`)
     await registrarAviso(empresa.id, conversa.id, motivo)
-    const waAviso = await enviarTexto(phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
-    await sb.from('mensagens').insert({
-      empresa_id: empresa.id,
-      conversa_id: conversa.id,
-      direcao: 'saida',
-      autor: 'ia',
-      wa_message_id: waAviso,
-      tipo: 'text',
-      conteudo: PASSOU_PARA_EQUIPE,
-    })
+    await responderFixo(sb, empresa.id, conversa.id, phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
     return
   }
 

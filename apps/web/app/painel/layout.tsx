@@ -23,6 +23,7 @@ export default async function PainelLayout({ children }: { children: React.React
           <nav className="barra-menu" aria-label="Painel">
             <Link href="/painel">Início</Link>
             <Link href="/painel/atendimentos">Atendimentos</Link>
+            <Link href="/painel/orcamentos">Orçamentos</Link>
             {membro.atende && <Link href="/tecnico">Minhas visitas</Link>}
             {membro.papel === 'dono' && <Link href="/dono">Painel do Dono</Link>}
             <Link href="/painel/conversas">Conversas</Link>

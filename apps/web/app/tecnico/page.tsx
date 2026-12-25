@@ -14,6 +14,7 @@ import { enderecoDe, rotaDoDia } from '@/lib/rota'
 import { exigirMembro } from '@/lib/sessao'
 import { sair } from '../entrar/acoes'
 import { BotoesStatus } from './BotoesStatus'
+import { Diagnostico } from './Diagnostico'
 import { Finalizar } from './Finalizar'
 import { FotosVisita } from './FotosVisita'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -49,14 +50,17 @@ export default async function Tecnico({ searchParams }: { searchParams: Promise<
   const doEscritorio = membro.papel !== 'tecnico'
 
   // Agenda dos próximos 7 dias, sem telefone do cliente: a regra está na função do banco.
-  const [{ data, error }, { data: dadosEmpresa }, { data: mes }] = await Promise.all([
+  const [{ data, error }, { data: dadosEmpresa }, { data: mes }, { data: aprovacoes, error: erroAprovacoes }] = await Promise.all([
     sb.rpc('meus_atendimentos'),
     sb.from('empresas').select('conhecimento').eq('id', empresa.id).maybeSingle(),
     sb.rpc('meu_mes'),
+    sb.rpc('minhas_aprovacoes'),
   ])
   const meuMes = (Array.isArray(mes) ? mes[0] : mes) as { finalizadas: number; valor_centavos: number | null; consertos: number } | null
   const temPix = !!(dadosEmpresa?.conhecimento as { pix_chave?: string } | null)?.pix_chave
   const visitas = (data ?? []) as Visita[]
+  type LinhaAprovacao = { id: string; pela_equipe: boolean; aprovacao: string | null; diagnostico: string | null; pecas: string | null }
+  const porVisita = new Map(((aprovacoes ?? []) as LinhaAprovacao[]).map((x) => [x.id, x]))
   // Quantas fotos cada visita já tem (as visitas vieram da função que só devolve as deste técnico).
   const { data: fotos } = visitas.length
     ? await supabaseAdmin()
@@ -119,9 +123,9 @@ export default async function Tecnico({ searchParams }: { searchParams: Promise<
         )}
         <p className="fraco">Ao tocar nos botões, a posição do celular é registrada para a empresa acompanhar as visitas.</p>
 
-        {(erro || error) && (
+        {(erro || error || erroAprovacoes) && (
           <p className="aviso aviso-erro" role="alert">
-            {erro ?? `Não foi possível carregar a agenda: ${error?.message}`}
+            {erro ?? `Não foi possível carregar a agenda: ${(error ?? erroAprovacoes)?.message}`}
           </p>
         )}
 
@@ -153,7 +157,12 @@ export default async function Tecnico({ searchParams }: { searchParams: Promise<
                 {(v.status === 'em_andamento' || (v.status === 'finalizado' && v.data === hoje)) && (
                   <FotosVisita id={v.id} quantas={nFotos.get(v.id) ?? 0} />
                 )}
-                {v.status === 'em_andamento' && <Finalizar id={v.id} temPix={temPix} />}
+                {v.status === 'em_andamento' &&
+                  (porVisita.get(v.id)?.pela_equipe ? (
+                    <Diagnostico id={v.id} atual={porVisita.get(v.id)!} />
+                  ) : (
+                    <Finalizar id={v.id} temPix={temPix} />
+                  ))}
               </li>
             ))}
           </ul>

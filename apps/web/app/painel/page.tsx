@@ -43,7 +43,7 @@ export default async function Inicio() {
   const em7 = new Date(Date.UTC(a!, m! - 1, d! + 7)).toISOString().slice(0, 10)
 
   const desde60 = new Date(Date.UTC(a!, m! - 1, d! - 60)).toISOString().slice(0, 10)
-  const [visitas, conversasHumano, atrasados, dados, conta, servicos, areas, equipe, assinatura, metricas, orcamentos, sempre, notas, fatLaura] = await Promise.all([
+  const [visitas, conversasHumano, atrasados, dados, conta, servicos, areas, equipe, assinatura, metricas, orcamentos, sempre, notas, fatLaura, aOrcar] = await Promise.all([
     sb
       .from('atendimentos')
       .select('id, data, periodo, status, descricao, tecnico_id, cliente:clientes(nome, bairro), tecnico:membros(nome)')
@@ -70,6 +70,12 @@ export default async function Inicio() {
     admin.rpc('metricas', { p_inicio: '2020-01-01T00:00:00Z', p_empresa: empresa.id }),
     admin.from('pesquisas').select('nota_nps').eq('empresa_id', empresa.id).gte('respondido_em', inicioMes).not('nota_nps', 'is', null),
     admin.rpc('faturamento_laura', { p_inicio: inicioMes, p_empresa: empresa.id }),
+    sb
+      .from('atendimentos')
+      .select('id', { count: 'exact', head: true })
+      .eq('empresa_id', empresa.id)
+      .eq('aprovacao', 'diagnostico')
+      .eq('status', 'em_andamento'),
   ])
   const fat = fatLaura.data as FaturamentoLaura | null
   const trouxe = totalLaura(fat)
@@ -116,6 +122,10 @@ export default async function Inicio() {
   const capacidadeDia = Math.max(1, emCampo.length) * 2 * ((await sb.from('empresas').select('vagas_por_periodo').eq('id', empresa.id).single()).data?.vagas_por_periodo ?? 3)
 
   const precisa = [
+    (aOrcar.count ?? 0) > 0 && {
+      texto: `${aOrcar.count} ${aOrcar.count === 1 ? 'técnico esperando' : 'técnicos esperando'} o orçamento na casa do cliente`,
+      link: '/painel/orcamentos',
+    },
     (conversasHumano.count ?? 0) > 0 && {
       texto: `${conversasHumano.count} ${conversasHumano.count === 1 ? 'conversa esperando' : 'conversas esperando'} alguém da equipe`,
       link: '/painel/conversas',

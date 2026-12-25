@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { STATUS_DO_TECNICO } from '@ialaura/shared'
 import { avisarTecnicoACaminho, enviarCobrancaPix, enviarOrcamentoParaAprovar } from '@/lib/laura/lembretes'
+import { avisarDiagnostico } from '@/lib/laura/orcamento-equipe'
 import { comErro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServidor } from '@/lib/supabase/server'
@@ -88,6 +89,36 @@ export async function finalizarVisita(form: FormData) {
     after(() => enviarCobrancaPix(id).catch((e) => console.error('cobrança pix:', e instanceof Error ? e.message : e)))
   }
   revalidatePath('/tecnico')
+}
+
+/** Modo em que a assistência passa o orçamento: manda o defeito. O banco confere se a visita é deste técnico. */
+export async function enviarDiagnostico(form: FormData) {
+  const id = String(form.get('id') ?? '')
+  const sb = await supabaseServidor()
+  const { error } = await sb.rpc('registrar_diagnostico', {
+    p_atendimento: id,
+    p_defeito: String(form.get('defeito') ?? ''),
+    p_pecas: String(form.get('pecas') ?? '').trim() || null,
+  })
+  if (error) redirect(comErro('/tecnico', error.message))
+  after(() => avisarDiagnostico(id).catch((e) => console.error('aviso de diagnóstico:', e instanceof Error ? e.message : e)))
+  revalidatePath('/tecnico')
+  redirect('/tecnico')
+}
+
+/** Fecha a visita depois que a assistência decidiu o orçamento. O banco recusa se ainda não houver decisão. */
+export async function encerrarVisita(form: FormData) {
+  const sb = await supabaseServidor()
+  const { error } = await sb.rpc('atualizar_status', {
+    p_atendimento: String(form.get('id') ?? ''),
+    p_status: 'finalizado',
+    p_lat: null,
+    p_lng: null,
+    p_precisao: null,
+  })
+  if (error) redirect(comErro('/tecnico', error.message))
+  revalidatePath('/tecnico')
+  redirect('/tecnico')
 }
 
 /** Guarda fotos de antes/depois. O banco confere se a visita é deste técnico antes de subir qualquer arquivo. */

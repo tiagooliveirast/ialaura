@@ -311,7 +311,7 @@ export async function enviarCobrancaPix(atendimentoId: string): Promise<void> {
 }
 
 /** Orçamento por escrito no WhatsApp do cliente, com botão para aprovar. Chamado pelo app do técnico depois da checagem do banco. */
-export async function enviarOrcamentoParaAprovar(atendimentoId: string, servico: string): Promise<void> {
+export async function enviarOrcamentoParaAprovar(atendimentoId: string, servico: string): Promise<boolean> {
   const sb = supabaseAdmin()
   const { data } = await sb
     .from('atendimentos')
@@ -323,13 +323,14 @@ export async function enviarOrcamentoParaAprovar(atendimentoId: string, servico:
     orcamento_centavos: number | null
     cliente: { nome: string; telefone: string } | null
   } | null
-  if (!a?.cliente || !a.orcamento_centavos) return
+  if (!a?.cliente || !a.orcamento_centavos) return false
   const [{ data: conta }, { data: empresa }] = await Promise.all([
     sb.from('whatsapp_contas').select('phone_number_id, status').eq('empresa_id', a.empresa_id).maybeSingle(),
     sb.from('empresas').select('nome').eq('id', a.empresa_id).single(),
   ])
-  if (!conta || conta.status !== 'ativa' || !empresa) return
+  if (!conta || conta.status !== 'ativa' || !empresa) return false
   const p = [primeiroNome(a.cliente.nome), empresa.nome, servico.replace(/\s+/g, ' ').slice(0, 200), reais(a.orcamento_centavos)]
   const waId = await enviarModelo(conta.phone_number_id, a.cliente.telefone, MODELOS.orcamentoParaAprovar.nome, p)
   await registrarNaConversa(sb, a.empresa_id, a.cliente.telefone, textoDoModelo(MODELOS.orcamentoParaAprovar.texto, p), waId)
+  return true
 }

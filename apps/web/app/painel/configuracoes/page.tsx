@@ -15,6 +15,7 @@ type Empresa = {
   mostrar_valores_tv: boolean
   resumo_diario: boolean
   tecnico_ve_valores: boolean
+  orcamento_pela_equipe: boolean
   resumo_telefone: string | null
   conhecimento: unknown
   telefone: string | null
@@ -32,7 +33,7 @@ export default async function Configuracoes({
   const [{ data: empresa }, { data: conta }] = await Promise.all([
     sb
       .from('empresas')
-      .select('vagas_por_periodo, link_avaliacao_google, mostrar_valores_tv, resumo_diario, resumo_telefone, tecnico_ve_valores, conhecimento, telefone')
+      .select('vagas_por_periodo, link_avaliacao_google, mostrar_valores_tv, resumo_diario, resumo_telefone, tecnico_ve_valores, orcamento_pela_equipe, conhecimento, telefone')
       .eq('id', membro.empresa_id)
       .single<Empresa>(),
     supabaseAdmin()
@@ -127,6 +128,16 @@ export default async function Configuracoes({
           <input type="checkbox" name="mostrar_valores_tv" defaultChecked={empresa?.mostrar_valores_tv === true} /> Mostrar valores
           em reais no painel de indicadores
         </label>
+
+        <h2 className="secao">Quem passa o orçamento</h2>
+        <label className="marcar">
+          <input type="checkbox" name="orcamento_pela_equipe" defaultChecked={empresa?.orcamento_pela_equipe === true} /> A assistência
+          passa o orçamento e libera o serviço
+        </label>
+        <p className="fraco">
+          Ligado, o técnico só informa o defeito e as peças. Você define o valor em Orçamentos, o cliente aprova pelo WhatsApp e o
+          técnico recebe a liberação. Desligado, o próprio técnico informa o valor ao finalizar.
+        </p>
 
         <h2 className="secao">O que o técnico vê</h2>
         <label className="marcar">
