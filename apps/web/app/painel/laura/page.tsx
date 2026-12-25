@@ -223,6 +223,7 @@ export default async function TreinarLaura({ searchParams }: { searchParams: Pro
                       <input type="checkbox" name={`perguntar_${k}`} defaultChecked={c.perguntar_antes?.includes(k)} /> {rotulo}
                     </label>
                   ))}
+                  <small>Ela pergunta uma vez só. Se o cliente não tiver ou não souber, segue e marca a visita.</small>
                 </fieldset>
               </div>
             </details>

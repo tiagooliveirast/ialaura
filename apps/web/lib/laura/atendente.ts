@@ -46,7 +46,7 @@ const FERRAMENTAS: Ferramenta[] = [
           referencia: { type: 'string', description: 'Ponto de referência, se o cliente informou' },
           data: { type: 'string', description: 'AAAA-MM-DD, exatamente como na lista de vagas' },
           periodo: { type: 'string', enum: [...PERIODOS] },
-          descricao: { type: 'string', description: 'Aparelho, marca, modelo e o problema relatado pelo cliente' },
+          descricao: { type: 'string', description: 'Aparelho e problema relatado pelo cliente; marca e modelo só se ele informou' },
         },
         required: ['nome', 'endereco', 'data', 'periodo', 'descricao'],
       },
@@ -122,6 +122,19 @@ function linha(rotulo: string, valor: string | undefined | null): string {
 
 export type VisitaCliente = { id: string; codigo: string; data: string; periodo: Periodo; descricao: string | null }
 
+/** Marca, modelo, foto etc. ajudam o técnico, mas nunca podem travar a marcação da visita. */
+export function regrasDosDadosQueAjudam(perguntar: string[], pedirFoto: boolean): string[] {
+  const pedidos = [
+    ...(perguntar.length ? [`pergunte: ${perguntar.join('; ')}`] : []),
+    ...(pedirFoto ? ['diga que, se for fácil, uma foto do aparelho ou da etiqueta ajuda o técnico'] : []),
+  ]
+  if (!pedidos.length) return []
+  return [
+    `- Antes de oferecer os horários, uma única vez e numa mensagem só, ${pedidos.join(' e ')}.`,
+    '- Esses dados ajudam, mas NÃO são obrigatórios. Leia a conversa: se você já pediu uma vez, não peça de novo, nem o que ficou faltando. Se o cliente respondeu só uma parte, não sabe, não tem ou mudou de assunto, siga em frente e ofereça os horários.',
+  ]
+}
+
 export function montarInstrucoes(
   empresa: EmpresaIA,
   servicos: string[],
@@ -134,7 +147,7 @@ export function montarInstrucoes(
   const c = lerConhecimento(empresa.conhecimento)
   const nome = c.nome_assistente || 'Laura'
   const onde = empresa.cidade ? ` em ${empresa.cidade}${empresa.uf ? `-${empresa.uf}` : ''}` : ''
-  const perguntar = (c.perguntar_antes ?? []).map((k) => PERGUNTAR_ANTES.find(([x]) => x === k)?.[1]).filter(Boolean)
+  const perguntar = (c.perguntar_antes ?? []).filter((k) => k !== 'foto').map((k) => PERGUNTAR_ANTES.find(([x]) => x === k)?.[1]).filter(Boolean)
   const transferir = (c.transferir_quando ?? []).map((k) => TRANSFERIR_QUANDO.find(([x]) => x === k)?.[1]).filter(Boolean)
 
   const partes = [
@@ -156,7 +169,7 @@ export function montarInstrucoes(
     '',
     'PARA MARCAR A VISITA',
     '- Pergunte qual é o aparelho e o que está acontecendo.',
-    perguntar.length ? `- Antes de marcar, pergunte também: ${perguntar.join('; ')}.` : '',
+    ...regrasDosDadosQueAjudam(perguntar as string[], c.perguntar_antes?.includes('foto') ?? false),
     '- Ofereça até 3 horários da lista de vagas.',
     '- Peça nome e endereço com número e bairro. Depois chame marcar_visita.',
     '- Depois de marcar, confirme o dia e o período em uma frase.',
