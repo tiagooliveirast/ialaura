@@ -46,6 +46,16 @@ export function normalizarTelefone(entrada: string): string | null {
   return `55${semDdi}`
 }
 
+/**
+ * Número que chega do WhatsApp no mesmo formato do cadastro. Para celulares brasileiros de vários DDDs
+ * (71 entre eles), a Meta entrega o número sem o nono dígito; o painel e o site gravam com ele.
+ * Fixo e número de fora do Brasil ficam como vieram.
+ */
+export function telefoneDoWhatsapp(de: string): string {
+  const d = de.replace(/\D/g, '')
+  return /^55\d{2}[6-9]\d{7}$/.test(d) ? `${d.slice(0, 4)}9${d.slice(4)}` : d
+}
+
 export const telefone = z
   .string()
   .transform((v, ctx) => {
