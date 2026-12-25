@@ -38,12 +38,22 @@ export const ROTULO_PERIODO: Record<Periodo, string> = {
 // O que o técnico pode marcar pelo app. O resto é do escritório.
 export const STATUS_DO_TECNICO = ['a_caminho', 'atrasado', 'em_andamento', 'finalizado'] as const
 
-/** Deixa só dígitos e garante DDI 55. Aceita "(71) 99999-0000", "+55 71 99999-0000" etc. */
+/** Deixa só dígitos, garante DDI 55 e completa o nono dígito do celular. Aceita "(71) 99999-0000", "+55 71 99999-0000" etc. */
 export function normalizarTelefone(entrada: string): string | null {
   const d = entrada.replace(/\D/g, '')
   const semDdi = d.startsWith('55') && d.length >= 12 ? d.slice(2) : d
   if (semDdi.length !== 10 && semDdi.length !== 11) return null
-  return `55${semDdi}`
+  return telefoneDoWhatsapp(`55${semDdi}`)
+}
+
+/**
+ * Número que chega do WhatsApp no mesmo formato do cadastro. Para celulares brasileiros de vários DDDs
+ * (71 entre eles), a Meta entrega o número sem o nono dígito; o painel e o site gravam com ele.
+ * Fixo e número de fora do Brasil ficam como vieram.
+ */
+export function telefoneDoWhatsapp(de: string): string {
+  const d = de.replace(/\D/g, '')
+  return /^55\d{2}[6-9]\d{7}$/.test(d) ? `${d.slice(0, 4)}9${d.slice(4)}` : d
 }
 
 export const telefone = z
