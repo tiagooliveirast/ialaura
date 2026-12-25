@@ -4,6 +4,7 @@ import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
 import { eMensagemDaMeta } from './filtros'
+import { MAX_RESPOSTAS_POR_HORA, pareceRobo } from './robo'
 
 type Evento = {
   id: number
@@ -224,6 +225,25 @@ async function processarEvento(ev: Evento) {
   // Cliente costuma mandar várias mensagens curtas seguidas ("Oi", "Bom dia", e depois o problema).
   // Espera um pouco; se chegou outra mensagem dele depois desta, quem responde é a última, com tudo junto.
   if (await chegouOutraDepois(ev, phone_number_id, mensagem.from)) return
+
+  // Do outro lado pode haver outro robô: para de responder e deixa a conversa para a equipe.
+  const { data: recentes } = await sb
+    .from('mensagens')
+    .select('autor, conteudo, tipo, criado_em')
+    .eq('conversa_id', conversa.id)
+    .gt('criado_em', new Date(Date.now() - 24 * 3600 * 1000).toISOString())
+    .order('criado_em', { ascending: false })
+    .limit(60)
+  const ultimas = (recentes ?? []) as Array<{ autor: string; conteudo: string | null; tipo: string; criado_em: string }>
+  const umaHoraAtras = Date.now() - 3600 * 1000
+  const respostasNaHora = ultimas.filter((m) => m.autor === 'ia' && new Date(m.criado_em).getTime() > umaHoraAtras).length
+  if (respostasNaHora >= MAX_RESPOSTAS_POR_HORA || pareceRobo([...ultimas].reverse())) {
+    await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
+    await sb.from('webhook_eventos').update({ erro: 'parou: parece atendente automático' }).eq('id', ev.id)
+    return
+  }
+  // Já avisou hoje que não abre esse tipo de mensagem: não repete a mesma frase.
+  if (!texto && !audioFalhou && ultimas.find((m) => m.autor === 'ia')?.conteudo === SEM_TEXTO) return
 
   let resposta: string | null
   let imagens: Array<{ link: string; legenda: string }> = []
