@@ -1,3 +1,4 @@
+import { telefoneDoWhatsapp } from '@ialaura/shared'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { enviarImagem, enviarTexto } from '@/lib/whatsapp'
 import { empresaLiberada } from '@/lib/cobranca'
@@ -127,11 +128,13 @@ async function processarEvento(ev: Evento) {
     .single()
   if (!empresa) throw new Error('Empresa não encontrada.')
 
+  // Conversa e cadastro usam o mesmo formato, para a Laura achar as visitas marcadas pelo painel e pelo site.
+  const telefoneCliente = telefoneDoWhatsapp(mensagem.from)
   const agora = new Date().toISOString()
   const { data: conversa, error: erroConversa } = await sb
     .from('conversas')
     .upsert(
-      { empresa_id: empresa.id, wa_telefone: mensagem.from, ultima_msg_em: agora },
+      { empresa_id: empresa.id, wa_telefone: telefoneCliente, ultima_msg_em: agora },
       { onConflict: 'empresa_id,wa_telefone' },
     )
     .select('id, estado, wa_telefone')

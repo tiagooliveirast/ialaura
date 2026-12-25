@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hojeEm, mensalidade, normalizarTelefone, reais, slugificar, telefone } from './index'
+import { hojeEm, mensalidade, normalizarTelefone, reais, slugificar, telefone, telefoneDoWhatsapp } from './index'
 
 describe('normalizarTelefone', () => {
   it('aceita os formatos que o cliente digita', () => {
@@ -44,5 +44,17 @@ describe('hojeEm', () => {
     vi.setSystemTime(new Date('2026-12-11T02:30:00Z')) // 23h30 do dia 10 na Bahia
     expect(hojeEm('America/Bahia')).toBe('2026-12-10')
     expect(hojeEm('UTC')).toBe('2026-12-11')
+  })
+})
+
+describe('telefoneDoWhatsapp', () => {
+  it('devolve o nono dígito que a Meta tira', () => {
+    expect(telefoneDoWhatsapp('557186200412')).toBe('5571986200412')
+    expect(telefoneDoWhatsapp('557599991234')).toBe('5575999991234')
+  })
+  it('não mexe em número completo, fixo ou estrangeiro', () => {
+    expect(telefoneDoWhatsapp('5571986200412')).toBe('5571986200412')
+    expect(telefoneDoWhatsapp('557133334444')).toBe('557133334444')
+    expect(telefoneDoWhatsapp('16465894168')).toBe('16465894168')
   })
 })
