@@ -43,6 +43,28 @@ describe('frases', () => {
   })
 })
 
+describe('frases da revisão', () => {
+  it.each([
+    'Agendado! Segunda de manhã.', 'Visita confirmada para segunda.', 'Vou te agendar para segunda.',
+    'Vou marcar para segunda. Posso ajudar em algo mais?', 'Marquei outra visita para segunda.', 'Pronto, está marcado para segunda.',
+  ])('é promessa: %s', (f) => expect(prometeVisita(f)).toBe(true))
+  it.each([
+    'Vou confirmar se atendemos o seu bairro.', 'Ainda não marquei a visita.', 'Posso deixar sua visita agendada para segunda?',
+    'Com a visita marcada, o técnico avalia o aparelho.', 'Vou marcar para segunda. Qual é o seu endereço?',
+    'A visita custa R$ 50 e é abatida se aprovar.', 'Vamos marcar a visita!',
+  ])('não é promessa: %s', (f) => expect(prometeVisita(f)).toBe(false))
+  it('com visita marcada pode dizer que está marcada, mas não que mudou', () => {
+    expect(prometeVisita('Sua visita está marcada para segunda.', true)).toBe(false)
+    expect(prometeVisita('Vou remarcar sua visita para terça.', true)).toBe(true)
+  })
+  it('pedido de dados', () => {
+    expect(pedeDadosDoAparelho('Qual dia a gente marca?')).toBe(false)
+    expect(pedeDadosDoAparelho('Pode mandar a foto!')).toBe(false)
+    expect(pedeDadosDoAparelho('Manda uma foto da etiqueta')).toBe(true)
+    expect(pedeDadosDoAparelho('Qual marca?')).toBe(true)
+  })
+})
+
 describe('trava na conversa', () => {
   beforeEach(() => void (respostas.length = 0))
   const marcar = { content: null, tool_calls: [{ id: '1', type: 'function', function: { name: 'marcar_visita', arguments: JSON.stringify({ nome: 'Maria', endereco: 'Rua A, 10', data: '2026-12-28', periodo: 'manha', descricao: 'Geladeira' }) } }] }
@@ -62,5 +84,12 @@ describe('trava na conversa', () => {
     const r = await simular(sb, empresa, conversa)
     expect(r.passouParaHumano).toBe(true)
     expect(r.resposta).toContain('equipe')
+  })
+  it('erro, erro, promessa e marcação: marca e responde', async () => {
+    const errado = { content: null, tool_calls: [{ id: '2', type: 'function', function: { name: 'marcar_visita', arguments: '{}' } }] }
+    respostas.push(errado, errado, { content: 'Vou marcar a visita agora.' }, marcar, { content: 'Visita marcada para segunda de manhã.' })
+    const r = await simular(sb, empresa, conversa)
+    expect(r.acoes).toHaveLength(1)
+    expect(r.resposta).toBe('Visita marcada para segunda de manhã.')
   })
 })
