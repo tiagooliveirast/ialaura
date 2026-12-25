@@ -8,7 +8,7 @@ import { enviarTexto } from '@/lib/whatsapp'
 
 /** Assumir (a Laura para), devolver para a Laura ou encerrar. RLS garante que a conversa é da empresa. */
 export async function mudarEstado(form: FormData) {
-  const { sb } = await exigirMembro()
+  const { sb, membro } = await exigirMembro()
   const id = String(form.get('id') ?? '')
   const estado = String(form.get('estado') ?? '')
   if (!id || !['ia', 'humano', 'encerrada'].includes(estado)) {
@@ -16,6 +16,21 @@ export async function mudarEstado(form: FormData) {
   }
   const { error } = await sb.from('conversas').update({ estado }).eq('id', id)
   if (error) redirect(comErro(`/painel/conversas/${id}`, `Não foi possível mudar: ${error.message}`))
+  if (estado === 'ia') {
+    // Marca a troca de mãos: a Laura recomeça a análise da conversa daqui. RLS confere a empresa.
+    const { data: conversa } = await sb.from('conversas').select('empresa_id').eq('id', id).maybeSingle<{ empresa_id: string }>()
+    if (conversa) {
+      const { error: erroLinha } = await sb.from('mensagens').insert({
+        empresa_id: conversa.empresa_id,
+        conversa_id: id,
+        direcao: 'saida',
+        autor: 'sistema',
+        tipo: 'aviso',
+        conteudo: `${membro.nome} devolveu a conversa para a Laura.`,
+      })
+      if (erroLinha) redirect(comErro(`/painel/conversas/${id}`, `A conversa voltou para a Laura, mas o registro falhou: ${erroLinha.message}`))
+    }
+  }
   revalidatePath(`/painel/conversas/${id}`)
   revalidatePath('/painel/conversas')
 }

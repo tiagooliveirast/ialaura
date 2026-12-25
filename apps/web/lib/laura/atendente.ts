@@ -366,6 +366,7 @@ export async function atender(
     .from('mensagens')
     .select('autor, conteudo, tipo')
     .eq('conversa_id', conversa.id)
+    .neq('autor', 'sistema')
     .order('criado_em', { ascending: false })
     .limit(20)
   const turnos: Turno[] = (historico ?? [])
