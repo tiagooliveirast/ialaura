@@ -4,6 +4,7 @@ import { empresaLiberada } from '@/lib/cobranca'
 import { atender } from './atendente'
 import { descreverImagem, transcreverAudio } from './audio'
 import { eMensagemDaMeta } from './filtros'
+import { MAX_RESPOSTAS, pareceRobo } from './robo'
 
 type Evento = {
   id: number
@@ -30,6 +31,43 @@ const SEM_TEXTO =
   'Não consegui abrir o que você mandou. Pode me escrever em poucas palavras, por favor?'
 
 const AUDIO_FALHOU = 'Não consegui ouvir seu áudio direito. Pode me mandar de novo ou escrever em poucas palavras?'
+
+const PASSOU_PARA_EQUIPE = 'Vou passar sua mensagem para a equipe. Alguém da empresa responde assim que puder.'
+
+/** Linha interna da conversa: aparece para a equipe, não vai para o cliente nem para o modelo de IA. */
+async function registrarAviso(empresaId: string, conversaId: string, conteudo: string) {
+  await supabaseAdmin()
+    .from('mensagens')
+    .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'sistema', tipo: 'aviso', conteudo })
+}
+
+/** Por que a Laura deve parar nesta conversa, em palavras da equipe. Null = pode responder. */
+async function motivoParaParar(conversaId: string, semLeitura: boolean): Promise<string | null> {
+  const sb = supabaseAdmin()
+  const { data, error } = await sb
+    .from('mensagens')
+    .select('autor, conteudo, tipo')
+    .eq('conversa_id', conversaId)
+    .gt('criado_em', new Date(Date.now() - 24 * 3600 * 1000).toISOString())
+    .order('criado_em', { ascending: false })
+    .limit(200)
+  if (error) {
+    console.error('laura: não foi possível conferir a conversa', error.message)
+    return null
+  }
+  // Só vale o que veio depois da última troca de mãos (linha de sistema ou resposta de alguém da equipe).
+  const todas = (data ?? []) as Array<{ autor: string; conteudo: string | null; tipo: string }>
+  const troca = todas.findIndex((m) => m.autor === 'sistema' || m.autor === 'humano')
+  const atuais = troca === -1 ? todas : todas.slice(0, troca)
+  if (semLeitura && atuais.find((m) => m.autor === 'ia')?.conteudo === SEM_TEXTO) {
+    return 'A Laura parou: o cliente mandou duas mensagens que ela não consegue abrir.'
+  }
+  if (atuais.filter((m) => m.autor === 'ia').length >= MAX_RESPOSTAS) {
+    return `A Laura parou: respondeu ${MAX_RESPOSTAS} vezes em um dia sem resolver.`
+  }
+  if (pareceRobo([...atuais].reverse())) return 'A Laura parou: parece um atendente automático do outro lado.'
+  return null
+}
 
 function textoDa(m: Evento['payload']['mensagem']): string | null {
   return (
@@ -141,6 +179,7 @@ async function processarEvento(ev: Evento) {
   // Conversa encerrada volta para a Laura quando o cliente escreve de novo.
   if (conversa.estado === 'encerrada') {
     await sb.from('conversas').update({ estado: 'ia' }).eq('id', conversa.id)
+    await registrarAviso(empresa.id, conversa.id, 'O cliente voltou a escrever e a Laura retomou a conversa.')
     conversa.estado = 'ia'
   }
 
@@ -224,6 +263,25 @@ async function processarEvento(ev: Evento) {
   // Cliente costuma mandar várias mensagens curtas seguidas ("Oi", "Bom dia", e depois o problema).
   // Espera um pouco; se chegou outra mensagem dele depois desta, quem responde é a última, com tudo junto.
   if (await chegouOutraDepois(ev, phone_number_id, mensagem.from)) return
+
+  // Do outro lado pode haver outro robô, ou a Laura não está conseguindo ler: avisa uma vez e chama a equipe.
+  const motivo = await motivoParaParar(conversa.id, !texto && !audioFalhou)
+  if (motivo) {
+    const { error: erroEstado } = await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
+    if (erroEstado) throw new Error(`Não foi possível passar a conversa para a equipe: ${erroEstado.message}`)
+    await registrarAviso(empresa.id, conversa.id, motivo)
+    const waAviso = await enviarTexto(phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
+    await sb.from('mensagens').insert({
+      empresa_id: empresa.id,
+      conversa_id: conversa.id,
+      direcao: 'saida',
+      autor: 'ia',
+      wa_message_id: waAviso,
+      tipo: 'text',
+      conteudo: PASSOU_PARA_EQUIPE,
+    })
+    return
+  }
 
   let resposta: string | null
   let imagens: Array<{ link: string; legenda: string }> = []
