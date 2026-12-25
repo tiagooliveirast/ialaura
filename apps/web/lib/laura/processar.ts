@@ -36,9 +36,10 @@ const PASSOU_PARA_EQUIPE = 'Vou passar sua mensagem para a equipe. Alguém da em
 
 /** Linha interna da conversa: aparece para a equipe, não vai para o cliente nem para o modelo de IA. */
 async function registrarAviso(empresaId: string, conversaId: string, conteudo: string) {
-  await supabaseAdmin()
+  const { error } = await supabaseAdmin()
     .from('mensagens')
     .insert({ empresa_id: empresaId, conversa_id: conversaId, direcao: 'saida', autor: 'sistema', tipo: 'aviso', conteudo })
+  if (error) console.error('laura: aviso interno não gravado', error.message)
 }
 
 /** Por que a Laura deve parar nesta conversa, em palavras da equipe. Null = pode responder. */
@@ -254,6 +255,7 @@ async function processarEvento(ev: Evento) {
       .from('mensagens')
       .select('id', { count: 'exact', head: true })
       .eq('conversa_id', conversa.id)
+      .neq('autor', 'sistema')
       .gt('criado_em', original.criado_em)
     if ((count ?? 0) > 0) return
   }
@@ -270,16 +272,22 @@ async function processarEvento(ev: Evento) {
     const { error: erroEstado } = await sb.from('conversas').update({ estado: 'humano' }).eq('id', conversa.id)
     if (erroEstado) throw new Error(`Não foi possível passar a conversa para a equipe: ${erroEstado.message}`)
     await registrarAviso(empresa.id, conversa.id, motivo)
-    const waAviso = await enviarTexto(phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
-    await sb.from('mensagens').insert({
-      empresa_id: empresa.id,
-      conversa_id: conversa.id,
-      direcao: 'saida',
-      autor: 'ia',
-      wa_message_id: waAviso,
-      tipo: 'text',
-      conteudo: PASSOU_PARA_EQUIPE,
-    })
+    try {
+      const waAviso = await enviarTexto(phone_number_id, mensagem.from, PASSOU_PARA_EQUIPE)
+      await sb.from('mensagens').insert({
+        empresa_id: empresa.id,
+        conversa_id: conversa.id,
+        direcao: 'saida',
+        autor: 'ia',
+        wa_message_id: waAviso,
+        tipo: 'text',
+        conteudo: PASSOU_PARA_EQUIPE,
+      })
+    } catch (e) {
+      // A conversa já está com a equipe: tentar de novo não adiantaria, então fica registrado para alguém ligar.
+      console.error('laura: aviso ao cliente falhou', e instanceof Error ? e.message : e)
+      await registrarAviso(empresa.id, conversa.id, 'Não consegui avisar o cliente que a equipe vai responder.')
+    }
     return
   }
 

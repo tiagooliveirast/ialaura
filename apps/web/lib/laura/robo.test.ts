@@ -18,6 +18,7 @@ describe('pareceRobo', () => {
   it('não trava cliente com mensagem de ausência no próprio WhatsApp', () => {
     const ausencia = 'Esta é uma mensagem automática. No momento não posso responder.'
     expect(pareceRobo([c('Minha geladeira parou'), l(), c(ausencia), c('É uma Brastemp'), l(), c(ausencia), c('Pode ser terça')])).toBe(false)
+    expect(pareceRobo([c('oi'), l(), c('quero marcar uma visita'), c(ausencia), l(), c('terça serve'), c(ausencia)])).toBe(false)
     expect(pareceRobo([c('recebi uma mensagem automática de vocês'), l(), c('era mensagem automática mesmo?')])).toBe(false)
   })
   it('não trava quem repete a pergunta sem ter resposta', () => {
