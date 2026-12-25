@@ -3,7 +3,7 @@ import { hojeEm, PERIODOS, reais, ROTULO_PERIODO, type Periodo } from '@ialaura/
 import type { supabaseAdmin } from '@/lib/supabase/admin'
 import { descreverVaga, proximosDias, vagasDisponiveis, type Vaga } from './agenda'
 import { CORRIGE_PROMESSA, CORRIGE_REPETICAO, jaPediuDados, LEMBRETE_JA_PEDIU, pedeDadosDoAparelho, prometeVisita } from './conferir-resposta'
-import { comExplicacao, explicacaoDaVisita, jaExplicou, ofereceHorario, voltaDeAviso } from './explicacao-visita'
+import { comExplicacao, explicacaoDaVisita, jaExplicou, ofereceHorario, vagaPorExtenso, voltaDeAviso } from './explicacao-visita'
 import { lerConhecimento, PERGUNTAR_ANTES, TRANSFERIR_QUANDO, type Conhecimento } from './conhecimento'
 import { custoMicroUsd, perguntar, type Ferramenta, type MensagemIA, type RespostaIA } from './ia'
 import { licoesAtivas, COMO_CLIENTES_ESCREVEM, SITUACOES_HUMANAS, type Licao } from './licoes'
@@ -351,10 +351,10 @@ async function conversar(
   const temVisita = visitas.length > 0 || (telefone !== null && (await tecnicoAtendendo(sb, empresa.id, telefone)))
   const explicacao = temVisita || voltaDeAviso(turnos) ? null : explicacaoDaVisita(empresa.valor_visita_centavos, lerConhecimento(empresa.conhecimento))
   const faltaExplicar =
-    explicacao !== null && !jaExplicou(turnos.filter((t) => t.autor === 'laura').map((t) => t.texto), explicacao, empresa.valor_visita_centavos)
+    explicacao !== null && !jaExplicou(turnos.filter((t) => t.autor === 'laura').map((t) => t.texto), explicacao)
   /** Horário oferecido sem dizer como funciona a visita: a explicação entra na mesma mensagem. */
   const completar = (texto: string | null) =>
-    texto && explicacao && faltaExplicar && ofereceHorario(texto, vagas) && !jaExplicou([texto], explicacao, empresa.valor_visita_centavos)
+    texto && explicacao && faltaExplicar && ofereceHorario(texto, vagas) && !jaExplicou([texto], explicacao)
       ? comExplicacao(texto, explicacao)
       : texto
   let promessas = 0
@@ -409,11 +409,11 @@ async function conversar(
       } catch {
         // argumento inválido: o executor responde com erro para o modelo corrigir
       }
-      if (chamada.function.name === 'marcar_visita' && explicacao && faltaExplicar) {
+      if (chamada.function.name === 'marcar_visita' && explicacao && faltaExplicar && !passouParaHumano) {
         const vaga = vagas.find((v) => v.data === args.data && v.periodo === args.periodo)
         // O cliente ainda não sabe quanto custa nem como funciona: explica e só marca depois do "pode".
         if (vaga) {
-          return { resposta: `${explicacao}\n\nPosso marcar para ${descreverVaga(vaga)}?`, passouParaHumano, atendimentoCriado, acoes, imagens }
+          return { resposta: `${explicacao}\n\nPosso marcar para ${vagaPorExtenso(vaga)}?`, passouParaHumano, atendimentoCriado, acoes, imagens }
         }
       }
       const e = await executar(chamada.function.name, args, vagas, visitas)

@@ -21,7 +21,7 @@ const sb = { from: () => consulta } as never
 const empresa = { id: 'e', nome: 'Teste', cidade: 'Salvador', uf: 'BA', fuso: 'America/Bahia', valor_visita_centavos: 5000, conhecimento: { perguntar_antes: ['marca', 'modelo', 'foto'] } } as never
 const conversa: Turno[] = [
   { autor: 'cliente', texto: 'minha geladeira parou de gelar' },
-  { autor: 'laura', texto: 'A taxa da visita é R$ 50. Qual a marca e o modelo dela?' },
+  { autor: 'laura', texto: 'Funciona assim: o técnico vai até você, identifica o defeito e você recebe o orçamento. Qual a marca e o modelo dela?' },
   { autor: 'cliente', texto: 'Cônsul' },
 ]
 
@@ -105,13 +105,19 @@ describe('trava na conversa', () => {
     respostas.push(marcar)
     const r1 = await simular(sb, empresa, semTaxa)
     expect(r1.acoes).toEqual([])
-    expect(r1.resposta).toContain('Posso marcar para segunda-feira')
+    expect(r1.resposta).toContain('Posso marcar para segunda-feira, 28/12, de manhã?')
     respostas.push(marcar, { content: 'Visita marcada.' })
     const r2 = await simular(sb, empresa, [...semTaxa, { autor: 'laura', texto: r1.resposta! }, { autor: 'cliente', texto: 'pode' }])
     expect(r2.acoes).toHaveLength(1)
   })
   it('quem volta de orçamento ou manutenção não ouve a regra da primeira visita', async () => {
     respostas.push(marcar, { content: 'Visita marcada.' })
-    expect((await simular(sb, empresa, [{ autor: 'cliente', texto: 'Quero agendar' }])).acoes).toHaveLength(1)
+    expect((await simular(sb, empresa, [
+      { autor: 'laura', texto: 'Olá, Maria! Aqui é da Teste. Segue o orçamento do conserto: compressor. Valor: R$ 650,00.' },
+      { autor: 'cliente', texto: 'Sim, pode fazer' },
+    ])).acoes).toHaveLength(1)
+    respostas.length = 0
+    respostas.push(marcar)
+    expect((await simular(sb, empresa, [{ autor: 'cliente', texto: 'Quero agendar uma visita, geladeira parou' }])).acoes).toEqual([])
   })
 })
