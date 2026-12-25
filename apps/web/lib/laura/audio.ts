@@ -21,17 +21,28 @@ export async function baixarMidia(mediaId: string): Promise<{ dados: Blob; tipo:
   return { dados: await arquivo.blob(), tipo: meta.mime_type ?? 'audio/ogg' }
 }
 
+const CONTEXTO_AUDIO =
+  'Geladeira, freezer, máquina de lavar, lava e seca, fogão, cooktop, ar-condicionado, Consul, Brastemp, Electrolux, visita, técnico, orçamento, atendimento.'
+
+/** Lista solta com quatro ou mais palavras seguidas do nosso vocabulário, na mesma ordem. */
+export function ehEcoDoContexto(texto: string): boolean {
+  const itens = (t: string) => t.toLowerCase().split(/[,.]/).map((x) => x.trim()).filter(Boolean)
+  return itens(texto).length >= 4 && itens(CONTEXTO_AUDIO).join('|').includes(itens(texto).join('|'))
+}
+
 export async function transcreverAudio(mediaId: string): Promise<Transcricao> {
   const chave = process.env.OPENAI_API_KEY
   if (!chave) throw new Error('Falta OPENAI_API_KEY no ambiente.')
   const { dados, tipo } = await baixarMidia(mediaId)
-  const modelo = process.env.OPENAI_MODELO_AUDIO ?? 'gpt-4o-mini-transcribe'
+  const modelo = process.env.OPENAI_MODELO_AUDIO ?? 'gpt-4o-transcribe'
 
   const form = new FormData()
   const extensao = tipo.includes('mpeg') ? 'mp3' : tipo.includes('mp4') ? 'm4a' : 'ogg'
   form.append('file', new File([dados], `audio.${extensao}`, { type: tipo.split(';')[0] }))
   form.append('model', modelo)
   form.append('language', 'pt')
+  // Vocabulário do ramo: o transcritor acerta mais em áudio curto, com barulho ou sotaque.
+  form.append('prompt', CONTEXTO_AUDIO)
   form.append('response_format', 'json')
 
   const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
@@ -46,11 +57,14 @@ export async function transcreverAudio(mediaId: string): Promise<Transcricao> {
   }
   if (!resp.ok || typeof r.text !== 'string') throw new Error(`OpenAI não transcreveu (${resp.status}): ${r.error?.message ?? 'sem detalhe'}`)
 
+  // Áudio mudo pode voltar como eco do vocabulário acima: trata como áudio que não deu para ouvir.
+  if (ehEcoDoContexto(r.text)) throw new Error('Áudio sem fala reconhecível.')
+
   const entrada = r.usage?.input_tokens ?? 0
   const saida = r.usage?.output_tokens ?? 0
-  // Preço por 1 milhão de tokens (padrão: gpt-4o-mini-transcribe).
+  // Preço por 1 milhão de tokens (padrão: gpt-4o-transcribe).
   const custo = Math.round(
-    entrada * Number(process.env.OPENAI_PRECO_AUDIO_ENTRADA_1M ?? '1.25') + saida * Number(process.env.OPENAI_PRECO_AUDIO_SAIDA_1M ?? '5'),
+    entrada * Number(process.env.OPENAI_PRECO_AUDIO_ENTRADA_1M ?? '2.5') + saida * Number(process.env.OPENAI_PRECO_AUDIO_SAIDA_1M ?? '10'),
   )
   return { texto: r.text.trim(), modelo, tokensEntrada: entrada, tokensSaida: saida, custoMicroUsd: custo }
 }

@@ -60,6 +60,6 @@ export function ofereceHorario(texto: string, vagas: readonly Vaga[]): boolean {
 
 /** Põe a explicação depois do cumprimento curto, se houver, e antes dos horários. */
 export function comExplicacao(texto: string, explicacao: string): string {
-  const abertura = /^(oi|olá|obrigad[oa]|perfeito|ótimo|certo|entendi|que bom|claro|sim|bom dia|boa tarde|boa noite)(?![\p{L}])[^.!?\n]{0,120}[.!?]/iu.exec(texto)?.[0] ?? ''
+  const abertura = /^(oi|olá|obrigad[oa]|perfeito|ótimo|certo|entendi|que bom|claro|sim|bom dia|boa tarde|boa noite|poxa|puxa|nossa|imagino|que chato)(?![\p{L}])[^.!?\n]{0,120}[.!?]/iu.exec(texto)?.[0] ?? ''
   return [abertura, explicacao, texto.slice(abertura.length).trim()].filter(Boolean).join('\n\n')
 }
