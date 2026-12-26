@@ -5,8 +5,16 @@ import { APARELHOS, ROTULO_APARELHO } from '@ialaura/shared'
 import { atendeAparelho, rotuloTecnico, type Tecnico } from '@/lib/tecnicos'
 
 /** Aparelho e técnico andam juntos: quem não atende o aparelho escolhido some da lista. */
-export function EscolherTecnico({ tecnicos, padrao }: { tecnicos: Tecnico[]; padrao: string }) {
-  const [aparelho, setAparelho] = useState('')
+export function EscolherTecnico({
+  tecnicos,
+  padrao,
+  aparelhoInicial,
+}: {
+  tecnicos: Tecnico[]
+  padrao: string
+  aparelhoInicial: string
+}) {
+  const [aparelho, setAparelho] = useState(aparelhoInicial)
   const [tecnico, setTecnico] = useState(padrao)
   const servem = tecnicos.filter((t) => atendeAparelho(t, aparelho))
 

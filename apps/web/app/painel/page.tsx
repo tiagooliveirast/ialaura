@@ -58,7 +58,7 @@ export default async function Inicio() {
     admin.from('whatsapp_contas').select('status').eq('empresa_id', empresa.id).maybeSingle(),
     sb.from('servicos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('areas_atendimento').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa.id),
-    sb.from('membros').select('id, nome, atende').eq('empresa_id', empresa.id).eq('ativo', true),
+    sb.from('membros').select('id, nome, atende, parceiro').eq('empresa_id', empresa.id).eq('ativo', true),
     sb.from('assinaturas').select('status, isenta').eq('empresa_id', empresa.id).maybeSingle(),
     admin.rpc('metricas', { p_inicio: inicioMes, p_empresa: empresa.id }),
     sb
@@ -117,9 +117,12 @@ export default async function Inicio() {
   const faltam = passos.filter((p) => !p.feito)
 
   const dias = proximosDias(hoje, 7, c)
-  const porDia = dias.map((dia) => ({ dia, total: lista.filter((v) => v.data === dia).length }))
+  // Parceiro não abre vaga nem ocupa a da equipe (mesma conta de laura.vagas_livres).
+  const parceiros = new Set(pessoas.filter((p) => p.parceiro).map((p) => p.id as string))
+  const daCasa = emCampo.filter((p) => !p.parceiro).length
+  const porDia = dias.map((dia) => ({ dia, total: lista.filter((v) => v.data === dia && !parceiros.has(v.tecnico_id ?? '')).length }))
   const maxDia = Math.max(1, ...porDia.map((p) => p.total))
-  const capacidadeDia = Math.max(1, emCampo.length) * 2 * ((await sb.from('empresas').select('vagas_por_periodo').eq('id', empresa.id).single()).data?.vagas_por_periodo ?? 3)
+  const capacidadeDia = Math.max(1, daCasa) * 2 * ((await sb.from('empresas').select('vagas_por_periodo').eq('id', empresa.id).single()).data?.vagas_por_periodo ?? 3)
 
   const precisa = [
     (aOrcar.count ?? 0) > 0 && {

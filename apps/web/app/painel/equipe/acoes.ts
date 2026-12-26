@@ -69,6 +69,16 @@ export async function adicionarPessoa(form: FormData) {
   }
   if (!userId) redirect(comErro(VOLTA, `Não foi possível criar o acesso: ${criado.error?.message ?? 'sem detalhe'}`))
 
+  // Uma conta por empresa: a agenda do técnico e a chave Pix da cobrança são lidas da empresa de quem entra.
+  const { data: outra } = await admin
+    .from('membros')
+    .select('id')
+    .eq('user_id', userId)
+    .neq('empresa_id', membro.empresa_id)
+    .eq('ativo', true)
+    .limit(1)
+  if (outra?.length) redirect(comErro(VOLTA, 'Este e-mail já é usado por outra empresa na IA Laura. Cadastre a pessoa com outro e-mail.'))
+
   const { error } = await admin.from('membros').insert({
     empresa_id: membro.empresa_id,
     user_id: userId,

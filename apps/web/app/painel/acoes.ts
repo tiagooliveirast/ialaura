@@ -31,7 +31,15 @@ async function recusaTecnico(
   return null
 }
 
-export async function criarAtendimento(form: FormData) {
+export type EstadoVisita = { erro: string; valores: Record<string, string>; vez: number }
+
+/** Marca a visita. Com erro, devolve o que foi digitado: ninguém preenche tudo de novo. */
+export async function criarAtendimento(antes: EstadoVisita, form: FormData): Promise<EstadoVisita> {
+  const falhou = (erro: string): EstadoVisita => ({
+    erro,
+    valores: Object.fromEntries([...form.entries()].filter((x): x is [string, string] => typeof x[1] === 'string')),
+    vez: antes.vez + 1,
+  })
   const { sb, membro } = await exigirMembro()
 
   const lido = novoAtendimento.safeParse({
@@ -47,12 +55,12 @@ export async function criarAtendimento(form: FormData) {
     tecnico: vazioVira(form.get('tecnico')),
   })
   if (!lido.success) {
-    redirect(comErro('/painel/novo', lido.error.issues[0]?.message ?? 'Confira os dados informados.'))
+    return falhou(lido.error.issues[0]?.message ?? 'Confira os dados informados.')
   }
   const d = lido.data
   if (d.tecnico) {
     const recusa = await recusaTecnico(sb, membro.empresa_id, d.tecnico, d.aparelho)
-    if (recusa) redirect(comErro('/painel/novo', recusa))
+    if (recusa) return falhou(recusa)
   }
 
   // Mesmo telefone = mesmo cliente. Atualiza nome e endereço com o que foi informado agora.
@@ -71,7 +79,7 @@ export async function criarAtendimento(form: FormData) {
     .select('id')
     .single<{ id: string }>()
   if (erroCliente || !cliente) {
-    redirect(comErro('/painel/novo', `Não foi possível salvar o cliente: ${erroCliente?.message ?? 'sem resposta do banco'}`))
+    return falhou(`Não foi possível salvar o cliente: ${erroCliente?.message ?? 'sem resposta do banco'}`)
   }
 
   const { error } = await sb.from('atendimentos').insert({
@@ -86,7 +94,7 @@ export async function criarAtendimento(form: FormData) {
     origem: 'painel',
     tecnico_id: d.tecnico ?? null,
   })
-  if (error) redirect(comErro('/painel/novo', `Não foi possível marcar a visita: ${error.message}`))
+  if (error) return falhou(`Não foi possível marcar a visita: ${error.message}`)
 
   revalidatePath('/painel/atendimentos')
   revalidatePath('/painel')

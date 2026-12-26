@@ -99,7 +99,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
       )}
 
       <div className="painel rolagem" style={{ marginTop: 20 }}>
-        <table className="tabela">
+        <table className="tabela cartoes">
           <thead>
             <tr>
               <th>Nome</th>
@@ -135,7 +135,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
                     </>
                   )}
                 </td>
-                <td>
+                <td data-rotulo="Vai a campo">
                   <form action={alterarPessoa}>
                     <input type="hidden" name="id" value={p.id} />
                     <button name="acao" value={p.atende ? 'nao_atende' : 'atende'} className="link-botao">
@@ -148,7 +148,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
                     <summary className="link-botao">
                       Editar
                     </summary>
-                    <form action={atualizarPerfil} className="formulario">
+                    <form action={atualizarPerfil} className="formulario" key={`${p.parceiro}-${p.aparelhos.join()}-${p.telefone}`}>
                       <input type="hidden" name="id" value={p.id} />
                       <label className="campo">
                         <span>Foto (rosto, de frente, de uniforme se tiver)</span>
@@ -212,7 +212,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
         </label>
         <TipoDeTecnico />
         <p className="fraco">
-          Cada técnico a mais custa <span className="numero">{reais(PRECOS.tecnicoAdicional)}</span> por mês.
+          Cada técnico a mais, parceiro ou não, custa <span className="numero">{reais(PRECOS.tecnicoAdicional)}</span> por mês.
         </p>
         <button className="botao">Criar acesso</button>
       </form>

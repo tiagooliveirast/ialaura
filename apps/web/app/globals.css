@@ -192,6 +192,11 @@ a {
   font: inherit;
 }
 
+.campo input,
+.campo select {
+  min-width: 0; /* campo de data não pode empurrar o vizinho no celular */
+}
+
 .campo textarea {
   resize: vertical;
 }
@@ -1370,4 +1375,65 @@ a {
   display: grid;
   gap: 14px;
   margin-top: 14px;
+}
+
+/* No celular, cada linha da tabela vira um cartão: nada de arrastar para o lado. */
+@media (max-width: 700px) {
+  .tabela.cartoes,
+  .tabela.cartoes tbody,
+  .tabela.cartoes tr,
+  .tabela.cartoes td {
+    display: block;
+  }
+
+  .tabela.cartoes thead {
+    display: none;
+  }
+
+  .tabela.cartoes tr {
+    padding: 14px;
+    border-bottom: 1px solid var(--linha);
+  }
+
+  .tabela.cartoes tr:last-child {
+    border-bottom: 0;
+  }
+
+  .tabela.cartoes tr.vencido {
+    box-shadow: inset 3px 0 0 var(--atencao);
+  }
+
+  .tabela.cartoes tr.vencido td:first-child {
+    box-shadow: none;
+  }
+
+  .tabela.cartoes td {
+    max-width: none;
+    padding: 4px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tabela.cartoes td.pessoa-nome {
+    display: flex;
+    font-weight: 600;
+  }
+
+  .tabela.cartoes td[data-rotulo]::before {
+    content: attr(data-rotulo) ': ';
+    color: var(--texto-2);
+  }
+
+  .tabela.cartoes td[data-rotulo] form {
+    display: inline;
+  }
+
+  .tabela.cartoes .status {
+    flex-wrap: wrap;
+  }
+
+  .tabela.cartoes .status select {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
 }

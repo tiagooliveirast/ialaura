@@ -18,6 +18,9 @@ export async function exigirMembro() {
     .select('id, papel, nome, empresa_id, atende')
     .eq('user_id', user.id)
     .eq('ativo', true)
+    // Em mais de uma empresa, vale a função maior: dono, atendente, técnico (ordem do tipo no banco).
+    .order('papel')
+    .order('criado_em')
     .limit(1)
     .maybeSingle<Membro>()
   if (!membro) {

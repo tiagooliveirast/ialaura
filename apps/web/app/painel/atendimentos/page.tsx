@@ -116,7 +116,7 @@ export default async function Atendimentos({
         </p>
       ) : (
         <div className="painel rolagem">
-          <table className="tabela">
+          <table className="tabela cartoes">
             <thead>
               <tr>
                 <th>Quando</th>
@@ -150,7 +150,7 @@ export default async function Atendimentos({
                     )}
                   </td>
                   <td colSpan={2}>
-                    <form action={mudarStatus} className="status">
+                    <form action={mudarStatus} className="status" key={`${l.tecnico_id}-${l.status}`}>
                       <input type="hidden" name="id" value={l.id} />
                       {tecnicos.length > 0 ? (
                         <select name="tecnico" defaultValue={l.tecnico_id ?? ''} aria-label="Técnico">
