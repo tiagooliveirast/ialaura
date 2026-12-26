@@ -144,15 +144,40 @@ export function dataCurta(iso: string): string {
   })
 }
 
+export const APARELHOS = ['geladeira', 'lavadora', 'fogao', 'ar_condicionado', 'outro'] as const
+export type Aparelho = (typeof APARELHOS)[number]
+export const ROTULO_APARELHO: Record<Aparelho, string> = {
+  geladeira: 'Geladeira ou freezer',
+  lavadora: 'Máquina de lavar',
+  fogao: 'Fogão ou cooktop',
+  ar_condicionado: 'Ar-condicionado',
+  outro: 'Outro aparelho',
+}
+
+/** De onde veio o cliente que a equipe lançou à mão. */
+export const CANAIS = ['instagram', 'telefone', 'whatsapp', 'indicacao', 'google', 'outro'] as const
+export type Canal = (typeof CANAIS)[number]
+export const ROTULO_CANAL: Record<Canal, string> = {
+  instagram: 'Instagram',
+  telefone: 'Telefone',
+  whatsapp: 'WhatsApp',
+  indicacao: 'Indicação',
+  google: 'Google',
+  outro: 'Outro',
+}
+
 /** Atendimento lançado pelo escritório no painel. */
 export const novoAtendimento = z.object({
   nome: z.string().trim().min(2, 'Informe o nome do cliente.').max(120),
   telefone,
   endereco: z.string().trim().min(5, 'Informe rua e número.').max(240),
   bairro: z.string().trim().max(80).optional(),
-  descricao: z.string().trim().max(1000).optional(),
+  descricao: z.string().trim().max(900).optional(),
   data: dataISO,
   periodo: z.enum(PERIODOS),
+  aparelho: z.enum(APARELHOS).optional(),
+  canal: z.enum(CANAIS).optional(),
+  tecnico: z.string().uuid('Técnico inválido. Escolha de novo.').optional(),
 })
 
 export const novaEmpresa = z.object({
