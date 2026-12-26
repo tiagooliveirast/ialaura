@@ -11,13 +11,6 @@ export function FormularioVisita({ tecnicos, padrao, hoje }: { tecnicos: Tecnico
   const v = estado.valores
 
   return (
-    <>
-      {estado.erro && (
-        <p className="aviso aviso-erro" role="alert">
-          {estado.erro}
-        </p>
-      )}
-
       <form className="formulario" action={enviar} key={estado.vez}>
         <label className="campo">
           <span>Nome do cliente</span>
@@ -67,10 +60,14 @@ export function FormularioVisita({ tecnicos, padrao, hoje }: { tecnicos: Tecnico
             ))}
           </select>
         </label>
+        {estado.erro && (
+          <p className="aviso aviso-erro" role="alert">
+            {estado.erro}
+          </p>
+        )}
         <button className="botao" disabled={enviando}>
           {enviando ? 'Marcando…' : 'Marcar visita'}
         </button>
       </form>
-    </>
   )
 }
