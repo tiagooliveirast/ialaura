@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { PRECOS, reais } from '@ialaura/shared'
+import { APARELHOS, PRECOS, reais, ROTULO_APARELHO } from '@ialaura/shared'
 import { exigirMembro } from '@/lib/sessao'
 import { COOKIE_ACESSO } from '@/lib/equipe'
+import { nomesDosAparelhos } from '@/lib/tecnicos'
 import { adicionarPessoa, alterarPessoa, atualizarPerfil } from './acoes'
 
 export const metadata: Metadata = { title: 'Equipe' }
@@ -17,6 +18,29 @@ type Pessoa = {
   ativo: boolean
   telefone: string | null
   foto_url: string | null
+  parceiro: boolean
+  aparelhos: string[]
+}
+
+/** Parceiro e aparelhos: igual no cadastro e na edição. */
+function TipoDeTecnico({ parceiro = false, aparelhos = [] }: { parceiro?: boolean; aparelhos?: string[] }) {
+  return (
+    <>
+      <label className="marcar">
+        <input type="checkbox" name="parceiro" defaultChecked={parceiro} />
+        <span>É parceiro: recebe só os serviços que eu passar e não abre vagas para a Laura</span>
+      </label>
+      <fieldset className="opcoes">
+        <legend>Aparelhos que atende</legend>
+        {APARELHOS.map((a) => (
+          <label key={a}>
+            <input type="checkbox" name="aparelhos" value={a} defaultChecked={aparelhos.includes(a)} /> {ROTULO_APARELHO[a]}
+          </label>
+        ))}
+        <small>Sem marcar nenhum, atende todos.</small>
+      </fieldset>
+    </>
+  )
 }
 
 const PAPEL = { dono: 'Dono', atendente: 'Atendente', tecnico: 'Técnico' } as const
@@ -28,7 +52,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
 
   const { data } = await sb
     .from('membros')
-    .select('id, nome, papel, atende, ativo, telefone, foto_url')
+    .select('id, nome, papel, atende, ativo, telefone, foto_url, parceiro, aparelhos')
     .eq('empresa_id', membro.empresa_id)
     .order('criado_em')
   const pessoas = (data ?? []) as Pessoa[]
@@ -41,14 +65,15 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
     novo = null
   }
 
-  const emCampo = pessoas.filter((p) => p.ativo && p.atende).length
+  const emCampo = pessoas.filter((p) => p.ativo && p.atende && !p.parceiro).length
+  const parceiros = pessoas.filter((p) => p.ativo && p.atende && p.parceiro).length
 
   return (
     <div className="estreito sem-topo largura-media">
       <h1>Equipe</h1>
       <p className="apoio">
         <span className="numero">{emCampo}</span> {emCampo === 1 ? 'pessoa vai' : 'pessoas vão'} a campo. As vagas da agenda
-        se multiplicam por esse número.
+        se multiplicam por esse número.{parceiros > 0 && ` Parceiros fora dessa conta: ${parceiros}.`}
       </p>
 
       {erro && (
@@ -80,7 +105,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
               <th>Nome</th>
               <th>Função</th>
               <th>Vai a campo</th>
-              <th>Foto e WhatsApp</th>
+              <th>Cadastro</th>
               <th></th>
             </tr>
           </thead>
@@ -100,7 +125,16 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
                   {p.id === membro.id && <span className="fraco"> (você)</span>}
                   {!p.ativo && <span className="fraco"> · desativado</span>}
                 </td>
-                <td>{PAPEL[p.papel]}</td>
+                <td>
+                  {PAPEL[p.papel]}
+                  {p.parceiro && ' parceiro'}
+                  {p.aparelhos.length > 0 && (
+                    <>
+                      <br />
+                      <span className="fraco">Só {nomesDosAparelhos(p.aparelhos)}</span>
+                    </>
+                  )}
+                </td>
                 <td>
                   <form action={alterarPessoa}>
                     <input type="hidden" name="id" value={p.id} />
@@ -112,8 +146,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
                 <td>
                   <details className="perfil-editar">
                     <summary className="link-botao">
-                      {p.foto_url ? 'Trocar foto' : 'Pôr foto'}
-                      {p.telefone ? '' : ' e WhatsApp'}
+                      Editar
                     </summary>
                     <form action={atualizarPerfil} className="formulario">
                       <input type="hidden" name="id" value={p.id} />
@@ -125,6 +158,12 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
                         <span>WhatsApp</span>
                         <input name="telefone" type="tel" inputMode="tel" defaultValue={p.telefone ?? ''} />
                       </label>
+                      {p.atende && (
+                        <>
+                          <input type="hidden" name="tipo" value="1" />
+                          <TipoDeTecnico parceiro={p.parceiro} aparelhos={p.aparelhos} />
+                        </>
+                      )}
                       <button className="botao">Salvar</button>
                     </form>
                   </details>
@@ -162,7 +201,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
         <label className="campo">
           <span>WhatsApp, com DDD</span>
           <input name="telefone" type="tel" inputMode="tel" autoComplete="off" />
-          <small>Usado para avisar o técnico das manutenções programadas.</small>
+          <small>Usado para avisar o técnico das visitas e manutenções.</small>
         </label>
         <label className="campo">
           <span>Função</span>
@@ -171,6 +210,7 @@ export default async function Equipe({ searchParams }: { searchParams: Promise<{
             <option value="atendente">Atendente: cuida de agenda e conversas</option>
           </select>
         </label>
+        <TipoDeTecnico />
         <p className="fraco">
           Cada técnico a mais custa <span className="numero">{reais(PRECOS.tecnicoAdicional)}</span> por mês.
         </p>

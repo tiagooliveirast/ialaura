@@ -1,15 +1,28 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { hojeEm, PERIODOS, ROTULO_PERIODO } from '@ialaura/shared'
+import { CANAIS, hojeEm, PERIODOS, ROTULO_CANAL, ROTULO_PERIODO } from '@ialaura/shared'
 import { exigirMembro } from '@/lib/sessao'
+import type { Tecnico } from '@/lib/tecnicos'
 import { criarAtendimento } from '../acoes'
+import { EscolherTecnico } from './EscolherTecnico'
 
 export const metadata: Metadata = { title: 'Marcar visita' }
 
 export default async function Novo({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
   const { erro } = await searchParams
-  const { empresa } = await exigirMembro()
+  const { sb, empresa } = await exigirMembro()
   const hoje = hojeEm(empresa.fuso)
+  const { data } = await sb
+    .from('membros')
+    .select('id, nome, parceiro, aparelhos, telefone')
+    .eq('empresa_id', empresa.id)
+    .eq('ativo', true)
+    .eq('atende', true)
+    .order('nome')
+  const tecnicos = (data ?? []) as Tecnico[]
+  // Só uma pessoa da casa: já vem escolhida. Parceiro só entra quando alguém escolhe.
+  const daCasa = tecnicos.filter((t) => !t.parceiro)
+  const padrao = daCasa.length === 1 ? daCasa[0]!.id : ''
 
   return (
     <div className="estreito sem-topo">
@@ -19,6 +32,7 @@ export default async function Novo({ searchParams }: { searchParams: Promise<{ e
         </Link>
       </p>
       <h1>Marcar visita</h1>
+      <p className="apoio">Para o serviço que não passou pela Laura: Instagram, telefone, indicação ou parceiro.</p>
 
       {erro && (
         <p className="aviso aviso-erro" role="alert">
@@ -59,9 +73,21 @@ export default async function Novo({ searchParams }: { searchParams: Promise<{ e
             </select>
           </label>
         </div>
+        <EscolherTecnico tecnicos={tecnicos} padrao={padrao} />
         <label className="campo">
           <span>O que o cliente relatou</span>
-          <textarea name="descricao" rows={3} maxLength={1000} />
+          <textarea name="descricao" rows={3} maxLength={900} />
+        </label>
+        <label className="campo">
+          <span>De onde veio o cliente</span>
+          <select name="canal" defaultValue="">
+            <option value="">Não informado</option>
+            {CANAIS.map((c) => (
+              <option key={c} value={c}>
+                {ROTULO_CANAL[c]}
+              </option>
+            ))}
+          </select>
         </label>
         <button className="botao">Marcar visita</button>
       </form>

@@ -1,7 +1,7 @@
 'use server'
 
 import { randomInt } from 'node:crypto'
-import { normalizarTelefone } from '@ialaura/shared'
+import { APARELHOS, normalizarTelefone } from '@ialaura/shared'
 import { revalidatePath } from 'next/cache'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
@@ -11,6 +11,11 @@ import { comErro, exigirMembro } from '@/lib/sessao'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
 const VOLTA = '/painel/equipe'
+
+function tipoDeTecnico(form: FormData): { parceiro: boolean; aparelhos: string[] } {
+  const marcados = form.getAll('aparelhos').map(String)
+  return { parceiro: form.has('parceiro'), aparelhos: APARELHOS.filter((a) => marcados.includes(a)) }
+}
 
 /** Senha provisória fácil de ditar: 3 sílabas + 4 números. */
 function senhaProvisoria(): string {
@@ -71,6 +76,7 @@ export async function adicionarPessoa(form: FormData) {
     nome,
     atende: papel === 'tecnico',
     telefone: telefoneBruto ? normalizarTelefone(telefoneBruto) : null,
+    ...(papel === 'tecnico' ? tipoDeTecnico(form) : {}),
   })
   if (error) {
     const msg = /duplicate|unique/i.test(error.message) ? 'Essa pessoa já faz parte da equipe.' : error.message
@@ -127,7 +133,7 @@ export async function atualizarPerfil(form: FormData) {
   const { data: pessoa } = await sb.from('membros').select('id, empresa_id').eq('id', id).maybeSingle<{ id: string; empresa_id: string }>()
   if (!pessoa) redirect(comErro(VOLTA, 'Pessoa não encontrada. Atualize a página.'))
 
-  const mudanca: Record<string, string | null> = {}
+  const mudanca: Record<string, string | string[] | boolean | null> = form.has('tipo') ? tipoDeTecnico(form) : {}
   const telBruto = String(form.get('telefone') ?? '').trim()
   if (telBruto) {
     const tel = normalizarTelefone(telBruto)
@@ -151,4 +157,5 @@ export async function atualizarPerfil(form: FormData) {
   const { error } = await sb.from('membros').update(mudanca).eq('id', id)
   if (error) redirect(comErro(VOLTA, `Não foi possível salvar: ${error.message}`))
   revalidatePath(VOLTA)
+  revalidatePath('/painel/atendimentos')
 }
