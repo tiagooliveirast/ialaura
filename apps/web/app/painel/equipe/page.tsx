@@ -30,7 +30,7 @@ function TipoDeTecnico({ parceiro = false, aparelhos = [] }: { parceiro?: boolea
         <input type="checkbox" name="parceiro" defaultChecked={parceiro} />
         <span>É parceiro: recebe só os serviços que eu passar e não abre vagas para a Laura</span>
       </label>
-      <fieldset className="opcoes">
+      <fieldset className="opcoes coluna">
         <legend>Aparelhos que atende</legend>
         {APARELHOS.map((a) => (
           <label key={a}>
